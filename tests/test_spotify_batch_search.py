@@ -204,6 +204,39 @@ class TestSpotifyBatchSearch(unittest.TestCase):
         # Đảm bảo có UTF-8 BOM
         self.assertTrue(csv_bytes.startswith(b"\xef\xbb\xbf"))
 
+    def test_batch_search_tracks_deduplicates_identical_queries(self) -> None:
+        """Các bài trùng nhau trong cùng 1 batch chỉ gọi find_best_match 1 lần và trả về đủ đúng thứ tự."""
+        queries = [
+            {"query": "Cắt Đôi Nỗi Sầu", "artist": "Tăng Duy Tân"},
+            {"query": "Nơi Này Có Anh", "artist": "Sơn Tùng M-TP"},
+            {"query": "Cắt Đôi Nỗi Sầu", "artist": "Tăng Duy Tân"},
+        ]
+
+        def mock_find(title: str, artist: str = "", limit: int = 5):
+            return {
+                "id": f"id_{title}",
+                "title": title,
+                "artist": artist,
+                "spotify_url": f"https://open.spotify.com/track/{title}",
+                "match_score": 1.0,
+            }
+
+        self.spotify_service.find_best_match = MagicMock(side_effect=mock_find)
+        progress_events = []
+
+        results = self.spotify_service.batch_search_tracks(
+            queries=queries,
+            max_workers=2,
+            on_progress=lambda c, t, r: progress_events.append((c, t, r["index"])),
+        )
+
+        self.assertEqual(len(results), 3)
+        self.assertEqual(self.spotify_service.find_best_match.call_count, 2)
+        self.assertEqual(results[0]["index"], 1)
+        self.assertEqual(results[2]["index"], 3)
+        self.assertEqual(results[0]["spotify_url"], results[2]["spotify_url"])
+        self.assertEqual(len(progress_events), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

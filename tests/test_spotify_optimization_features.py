@@ -224,8 +224,8 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
         is_hit, _ = self.cache_service.get("Nâng Tầm Cuộc Chơi")
         self.assertFalse(is_hit, "Không được lưu Negative Cache khi API bị lỗi tạm thời!")
 
-    def test_find_best_match_prefix_fallback_rescues_extra_context(self) -> None:
-        """Nếu lần tìm đầu không ra ứng viên khớp vì dư từ khóa phụ, fallback tìm theo cụm đầu và đối soát lại."""
+    def test_find_best_match_strict_1shot_no_fallback_and_limit_30(self) -> None:
+        """Kiểm tra cơ chế 1-Shot nghiêm ngặt: luôn lấy limit >= 30 và tuyệt đối không gọi fallback lần 2."""
         unrelated = [
             {
                 "id": "other",
@@ -250,9 +250,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
         ]
         with patch.object(self.service, "search_tracks", side_effect=[unrelated, target]) as mock_search:
             res = self.service.find_best_match("nâng tầm cuộc chơi gió và cò")
-            self.assertIsNotNone(res)
-            self.assertEqual(res["id"], "ntcc_1")
-            self.assertEqual(mock_search.call_count, 2)
+            self.assertIsNone(res)
+            self.assertEqual(mock_search.call_count, 1)
+            self.assertGreaterEqual(mock_search.call_args.kwargs.get("limit", 0), 30)
 
     def test_http_503_retries_and_succeeds(self) -> None:
         """Khi Spotify trả HTTP 503 (no healthy upstream), tự động retry và thành công."""
@@ -538,6 +538,237 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
             mock_spotify.find_best_match("Test Song", artist="Test Artist")
 
         mock_spotify.find_best_match.assert_not_called()
+
+    # =========================================================================
+    # REGRESSION TESTS TỪ CACHE DB THỰC TẾ (ARTIST, VERSION, 1-SHOT CLEANING)
+    # =========================================================================
+
+    def test_rejects_conflicting_artists_and_mismatched_versions(self) -> None:
+        """Chặn triệt để các ca sai nghệ sĩ (Khang TK vs Sự VB, TVk vs Lê Gia Quân) và sai phiên bản (ballad, chachacha, PROfile Live)."""
+        cases = [
+            # 1. Trùng Win K nhưng sai nghệ sĩ thứ 2 (Khang TK vs Sự VB)
+            (
+                "Khắc Họa Tình",
+                "Win K, Khang TK",
+                {
+                    "id": "wrong_feat",
+                    "title": "Khắc Họa Tình",
+                    "artist": "Win K, Sự VB",
+                    "artists_list": ["Win K", "Sự VB"],
+                    "popularity": 60,
+                    "is_official_api": True,
+                    "spotify_url": "https://open.spotify.com/track/wrong_feat",
+                },
+            ),
+            # 2. Sai ca sĩ chính (TVk vs Lê Gia Quân), chỉ trùng Kaisoul
+            (
+                "Nếu Có Thể Một Lần",
+                "TVk, Kaisoul",
+                {
+                    "id": "wrong_main",
+                    "title": "Nếu Có Thể Một Lần",
+                    "artist": "Lê Gia Quân, Kaisoul",
+                    "artists_list": ["Lê Gia Quân", "Kaisoul"],
+                    "popularity": 55,
+                    "is_official_api": True,
+                    "spotify_url": "https://open.spotify.com/track/wrong_main",
+                },
+            ),
+            # 3. Live bản khác có modifier lạ (The PROfile) và thiếu Hekii
+            (
+                "Không Muốn Thấy Nhau Buồn (Live)",
+                "Thanh Thanh, Hekii",
+                {
+                    "id": "wrong_live",
+                    "title": "Không Muốn Thấy Nhau Buồn (The PROfile Live Version)",
+                    "artist": "Thanh Thanh, The PROfile, ViAM",
+                    "artists_list": ["Thanh Thanh", "The PROfile", "ViAM"],
+                    "popularity": 50,
+                    "is_official_api": True,
+                    "spotify_url": "https://open.spotify.com/track/wrong_live",
+                },
+            ),
+            # 4. Yêu cầu (ballad) không được khớp bản gốc không có ballad
+            (
+                "Đàn Ông Không Nói (ballad)",
+                "Mang Vũ",
+                {
+                    "id": "wrong_ballad",
+                    "title": "Đàn Ông Không Nói",
+                    "artist": "Mang Vũ",
+                    "artists_list": ["Mang Vũ"],
+                    "popularity": 45,
+                    "is_official_api": True,
+                    "spotify_url": "https://open.spotify.com/track/wrong_ballad",
+                },
+            ),
+            # 5. Yêu cầu (Remix) không được khớp sang (Rmix chachacha)
+            (
+                "LOAY HOAY Ở ĐOẠN DỞ DANG (Remix)",
+                "Đoàn Gia Trang",
+                {
+                    "id": "wrong_chacha",
+                    "title": "LOAY HOAY Ở ĐOẠN DỞ DANG (Rmix chachacha)",
+                    "artist": "ĐOÀN GIA TRANG",
+                    "artists_list": ["ĐOÀN GIA TRANG"],
+                    "popularity": 40,
+                    "is_official_api": True,
+                    "spotify_url": "https://open.spotify.com/track/wrong_chacha",
+                },
+            ),
+        ]
+
+        for q_title, q_artist, cand in cases:
+            with patch.object(self.service, "search_tracks", return_value=[cand]):
+                res = self.service.find_best_match(q_title, artist=q_artist)
+                self.assertIsNone(
+                    res,
+                    f"Phải từ chối '{q_title}' | '{q_artist}' khi gặp '{cand['title']}' | '{cand['artist']}'",
+                )
+
+    def test_1shot_cleaning_and_balanced_matching_rescues_valid_tracks(self) -> None:
+        """Làm sạch query 1-shot giúp tìm đúng các ca có nhãn tiếng Việt, Deluxe, Không lời, Speedup, By prefix, Remixer & Kênh phụ."""
+        # 1. (Phiên bản chính) + kênh
+        cand_main = [
+            {
+                "id": "phien_ban_chinh",
+                "title": "Ngoan xinh yêu mười điểm về chỗ",
+                "artist": "Pharmacist Hà Nguyễn",
+                "artists_list": ["Pharmacist Hà Nguyễn"],
+                "popularity": 30,
+                "is_official_api": True,
+                "spotify_url": "https://open.spotify.com/track/phien_ban_chinh",
+            }
+        ]
+        with patch.object(self.service, "search_tracks", return_value=cand_main) as mock_search:
+            res = self.service.find_best_match(
+                "Ngoan xinh yêu mười điểm về chỗ (Phiên bản chính)",
+                artist="Pharmacist Hà Nguyễn",
+            )
+            self.assertIsNotNone(res)
+            self.assertEqual(res["id"], "phien_ban_chinh")
+            sent_q = mock_search.call_args.kwargs.get("query", "")
+            self.assertNotIn("Phiên bản chính", sent_q)
+            self.assertEqual(mock_search.call_args.kwargs.get("limit"), 30)
+
+        # 2. (Không lời) + tiền tố 'By '
+        cand_inst = [
+            {
+                "id": "khong_loi",
+                "title": "Trữ tình vũ trường - Beat",
+                "artist": "Văn Hải",
+                "artists_list": ["Văn Hải"],
+                "popularity": 25,
+                "is_official_api": True,
+                "spotify_url": "https://open.spotify.com/track/khong_loi",
+            }
+        ]
+        with patch.object(self.service, "search_tracks", return_value=cand_inst) as mock_search:
+            res = self.service.find_best_match("Trữ tình vũ trường (Không lời)", artist="By Văn Hải")
+            self.assertIsNotNone(res)
+            self.assertEqual(res["id"], "khong_loi")
+            self.assertEqual(mock_search.call_args.kwargs.get("artist"), "Văn Hải")
+
+        # 3. (Speedup) khớp (Sped Up)
+        cand_speedup = [
+            {
+                "id": "sped_up",
+                "title": "Vạn Lần - Ver 2 (Sped Up)",
+                "artist": "1 9 6 7, Quanvrox",
+                "artists_list": ["1 9 6 7", "Quanvrox"],
+                "popularity": 40,
+                "is_official_api": True,
+                "spotify_url": "https://open.spotify.com/track/sped_up",
+            }
+        ]
+        with patch.object(self.service, "search_tracks", return_value=cand_speedup):
+            res = self.service.find_best_match("Vạn Lần (Ver 2) (Speedup)", artist="1 9 6 7, Quanvrox")
+            self.assertIsNotNone(res)
+            self.assertEqual(res["id"], "sped_up")
+
+        # 4. Remixer trong title + bỏ qua kênh phụ Kiyoshi Phan Music
+        cand_remix_channel = [
+            {
+                "id": "huy_pt",
+                "title": "Chuyện Cũ Bỏ Qua - Huy PT Remix",
+                "artist": "Yến Nhi, Mimilee, Huy PT",
+                "artists_list": ["Yến Nhi", "Mimilee", "Huy PT"],
+                "popularity": 50,
+                "is_official_api": True,
+                "spotify_url": "https://open.spotify.com/track/huy_pt",
+            }
+        ]
+        with patch.object(self.service, "search_tracks", return_value=cand_remix_channel) as mock_search:
+            res = self.service.find_best_match(
+                "Chuyện Cũ Bỏ Qua (Huy PT Remix)",
+                artist="Yến Nhi, Huy PT, Mimilee, Kiyoshi Phan Music",
+            )
+            self.assertIsNotNone(res)
+            self.assertEqual(res["id"], "huy_pt")
+            self.assertEqual(mock_search.call_args.kwargs.get("artist"), "Yến Nhi")
+
+        # 5. Remixer ĐQ trong title được chấp nhận khi Spotify ghi thêm ĐQ vào artists
+        cand_dq = [
+            {
+                "id": "dq_beat",
+                "title": "Thanh Xuân Không Đợi - ĐQ Remix Beat",
+                "artist": "Chân CaCa, Beso Media, ĐQ",
+                "artists_list": ["Chân CaCa", "Beso Media", "ĐQ"],
+                "popularity": 45,
+                "is_official_api": True,
+                "spotify_url": "https://open.spotify.com/track/dq_beat",
+            }
+        ]
+        with patch.object(self.service, "search_tracks", return_value=cand_dq):
+            res = self.service.find_best_match(
+                "Thanh Xuân Không Đợi (ĐQ Remix Beat)",
+                artist="Chân Caca, Beso Media",
+            )
+            self.assertIsNotNone(res)
+            self.assertEqual(res["id"], "dq_beat")
+
+        # 6. Solo ưu tiên thắng bản song ca khi input chỉ ghi 1 nghệ sĩ
+        cand_solo_vs_duet = [
+            {
+                "id": "duet_nic",
+                "title": "Người Cô Độc",
+                "artist": "Nic, Vân Hoà",
+                "artists_list": ["Nic", "Vân Hoà"],
+                "popularity": 90,
+                "is_official_api": True,
+                "spotify_url": "https://open.spotify.com/track/duet_nic",
+            },
+            {
+                "id": "solo_nic",
+                "title": "Người Cô Độc",
+                "artist": "Nic",
+                "artists_list": ["Nic"],
+                "popularity": 30,
+                "is_official_api": True,
+                "spotify_url": "https://open.spotify.com/track/solo_nic",
+            },
+        ]
+        with patch.object(self.service, "search_tracks", return_value=cand_solo_vs_duet):
+            res = self.service.find_best_match("Người Cô Độc", artist="Nic")
+            self.assertIsNotNone(res)
+            self.assertEqual(res["id"], "solo_nic")
+
+        # 7. Nghệ sĩ chứa '&' không khoảng trắng ('Cam kiều r&b') không bị tách sai, và '- Deluxe' khớp bản gốc
+        cand_rnb_deluxe = [
+            {
+                "id": "rnb_deluxe",
+                "title": "Tất cả từng là - Deluxe",
+                "artist": "Cam kiều r&b",
+                "artists_list": ["Cam kiều r&b"],
+                "popularity": 35,
+                "is_official_api": True,
+                "spotify_url": "https://open.spotify.com/track/rnb_deluxe",
+            }
+        ]
+        with patch.object(self.service, "search_tracks", return_value=cand_rnb_deluxe):
+            res = self.service.find_best_match("Tất cả từng là", artist="Cam kiều r&b")
+            self.assertIsNotNone(res)
+            self.assertEqual(res["id"], "rnb_deluxe")
 
 
 if __name__ == "__main__":

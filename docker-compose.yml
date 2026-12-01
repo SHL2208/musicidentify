@@ -21,7 +21,7 @@ services:
       # Mount thư mục data để lưu trữ báo cáo, sqlite cache và file tạm bền vững
       - ./data:/app/data
       # (Tùy chọn) Bỏ comment dòng dưới nếu bạn có file cookies.txt để yt-dlp vượt bot challenge
-      # - ./cookies.txt:/app/cookies.txt:ro
+      - ./cookies.txt:/app/cookies.txt:ro
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8501/_stcore/health || exit 1"]

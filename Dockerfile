@@ -50,6 +50,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-cache
 
 # Copy application source code
+COPY .streamlit/ ./.streamlit/
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
 COPY scripts/ ./scripts/

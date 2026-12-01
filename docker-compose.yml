@@ -59,3 +59,21 @@ services:
       timeout: 10s
       retries: 3
       start_period: 15s
+
+  # ============================================================================
+  # Cloudflare Tunnel (Kết nối nội bộ http://web:8501 với --protocol http2)
+  # Bật bằng: docker compose --profile tunnel up -d
+  # ============================================================================
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: musicidentify-cloudflared
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "run"]
+    env_file:
+      - .env
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - web
+    restart: unless-stopped
+    profiles:
+      - tunnel

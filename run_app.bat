@@ -11,7 +11,7 @@ if exist "%USERPROFILE%\.local\bin\uv.exe" set "PATH=%USERPROFILE%\.local\bin;%P
 where uv >nul 2>nul
 if %errorlevel% equ 0 (
     echo [OK] Đang khởi động giao diện Web bằng uv [app.py]...
-    uv run streamlit run app.py
+    uv run streamlit run frontend/app.py --server.port 8501 --server.address 0.0.0.0
 ) else (
     echo [ERROR] Không tìm thấy uv trên hệ thống. Vui lòng cài đặt uv hoặc thêm uv vào biến môi trường PATH.
     pause

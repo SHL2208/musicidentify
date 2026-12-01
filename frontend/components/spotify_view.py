@@ -7,8 +7,23 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from backend.core.config import SPOTIFY_SEARCH_LIMIT, TEMP_DIR
+from backend.services.batch_job_manager import format_time_duration
+from backend.services.spotify_batch_job_manager import SpotifyJobStatus
 from frontend.components.ui_compat import get_width_kwargs
 from frontend.services.backend_client import BackendClient
+
+
+@st.cache_data(show_spinner=False)
+def _get_cached_spotify_export_bytes(
+    _client: BackendClient, job_id: str, result_count: int, fmt: str = "xlsx"
+) -> bytes | None:
+    """Tạo và cache file báo cáo Excel/CSV theo (job_id, result_count, fmt) để tránh tái tạo mỗi lần rerun."""
+    snap = _client.get_spotify_batch_snapshot(job_id)
+    if not snap or not snap.results:
+        return None
+    return _client.export_spotify_batch_report(
+        original_df=snap.original_df, results=snap.results, format=fmt
+    )
 
 
 def render_spotify_view(client: BackendClient):
@@ -230,16 +245,31 @@ def render_spotify_view(client: BackendClient):
                 key="spotify_batch_file_uploader",
             )
             if uploaded_file:
-                save_path = TEMP_DIR / uploaded_file.name
-                with open(save_path, "wb") as f:
-                    f.write(uploaded_file.getbuffer())
-                parsed_items, parsed_orig_df = client.parse_spotify_batch_input(save_path)
+                file_sig = (uploaded_file.name, uploaded_file.size)
+                if st.session_state.get("spotify_uploaded_file_sig") != file_sig:
+                    save_path = TEMP_DIR / uploaded_file.name
+                    with open(save_path, "wb") as f:
+                        f.write(uploaded_file.getbuffer())
+                    p_items, p_df = client.parse_spotify_batch_input(save_path)
+                    st.session_state.spotify_uploaded_file_sig = file_sig
+                    st.session_state.spotify_parsed_items = p_items
+                    st.session_state.spotify_parsed_orig_df = p_df
+
+                parsed_items = st.session_state.get("spotify_parsed_items") or []
+                parsed_orig_df = st.session_state.get("spotify_parsed_orig_df")
                 st.success(
                     f"✅ Đã tải file: **{uploaded_file.name}** (Nhận diện được **{len(parsed_items)}** bài hát)."
                 )
                 if parsed_orig_df is not None and len(parsed_orig_df) > 0:
                     with st.expander("👀 Xem trước dữ liệu file gốc (3 dòng đầu):"):
                         st.dataframe(parsed_orig_df.head(3), use_container_width=True)
+
+        current_job_id = st.session_state.get("spotify_batch_job_id")
+        current_snap = client.get_spotify_batch_snapshot(current_job_id) if current_job_id else None
+        is_job_active = bool(
+            current_snap
+            and current_snap.status in (SpotifyJobStatus.QUEUED, SpotifyJobStatus.RUNNING)
+        )
 
         col_cfg1, col_cfg2 = st.columns([3, 1])
         with col_cfg1:
@@ -250,6 +280,7 @@ def render_spotify_view(client: BackendClient):
                 value=4,
                 help="3-5 luồng là tối ưu nhất cho Spotify API để tra cứu cực nhanh mà không bị chạm trần Rate Limit.",
                 key="spotify_batch_workers",
+                disabled=is_job_active,
             )
         with col_cfg2:
             st.write("")
@@ -257,54 +288,102 @@ def render_spotify_view(client: BackendClient):
             start_batch_btn = st.button(
                 "🚀 Bắt đầu Tra cứu Hàng loạt",
                 type="primary",
-                disabled=len(parsed_items) == 0,
+                disabled=len(parsed_items) == 0 or is_job_active,
                 use_container_width=True,
                 key="btn_start_spotify_batch",
             )
 
-        # Xử lý khi nhấn nút Tra cứu Hàng loạt
+        # Khởi chạy tác vụ chạy ngầm không chặn WebSocket
         if start_batch_btn and parsed_items:
-            progress_bar = st.progress(0.0)
-            status_text = st.empty()
-            start_time = time.time()
+            new_job_id = client.start_spotify_batch_job(
+                queries=parsed_items,
+                original_df=parsed_orig_df,
+                max_workers=workers_count,
+            )
+            st.session_state.spotify_batch_job_id = new_job_id
+            st.session_state.spotify_batch_notified_job_id = None
+            st.toast(
+                f"🚀 Đã khởi chạy tra cứu ngầm {len(parsed_items)} bài hát (Job #{new_job_id})!",
+                icon="🎧",
+            )
+            st.rerun()
 
-            def _on_batch_progress(completed: int, total: int, item: dict):
-                pct = completed / max(1, total)
-                progress_bar.progress(pct)
-                status_text.caption(
-                    f"⏳ Đang tra cứu {completed}/{total}: **{item.get('input_query')}**..."
+        # Khu vực hiển thị tiến trình & kết quả (Polling nhẹ mỗi 2s khi đang chạy)
+        def _render_spotify_batch_dashboard(in_fragment: bool = False):
+            active_jid = st.session_state.get("spotify_batch_job_id")
+            snap = client.get_spotify_batch_snapshot(active_jid) if active_jid else None
+            if not snap:
+                return
+
+            status = snap.status
+            running_now = status in (SpotifyJobStatus.QUEUED, SpotifyJobStatus.RUNNING)
+
+            # Nếu fragment phát hiện job vừa chuyển sang trạng thái kết thúc -> rerun toàn trang để tắt polling
+            if in_fragment and not running_now:
+                st.rerun()
+                return
+
+            st.divider()
+
+            if running_now:
+                st.markdown(
+                    f"#### 🚀 Đang Tra Cứu Ngầm Trên Spotify "
+                    f"({snap.completed_tracks}/{snap.total_tracks} bài) — `Job #{snap.job_id}`"
                 )
+                pct = (
+                    min(1.0, max(0.0, snap.completed_tracks / snap.total_tracks))
+                    if snap.total_tracks > 0
+                    else 0.0
+                )
+                st.progress(pct)
 
-            with st.spinner(f"Đang tra cứu đồng thời {len(parsed_items)} bài trên Spotify..."):
-                try:
-                    batch_res = client.batch_search_spotify_tracks(
-                        queries=parsed_items,
-                        max_workers=workers_count,
-                        on_progress=_on_batch_progress,
-                    )
-                    elapsed_time = round(time.time() - start_time, 2)
-                    st.session_state.spotify_batch_results = batch_res
-                    st.session_state.spotify_batch_orig_df = parsed_orig_df
-                    st.session_state.spotify_batch_elapsed = elapsed_time
+                p_col1, p_col2, p_col3, p_col4 = st.columns([2, 2, 2, 2])
+                p_col1.caption(f"⏱️ Đã chạy: **{format_time_duration(snap.elapsed_sec)}**")
+                p_col2.caption(f"⏳ Dự kiến còn: **~{format_time_duration(snap.eta_sec)}**")
+                p_col3.caption(
+                    f"🟢 Khớp: **{snap.found_count}** • ⚪ Chưa thấy: **{snap.not_found_count}**"
+                )
+                with p_col4:
+                    if st.button(
+                        "🛑 Dừng tra cứu",
+                        type="secondary",
+                        use_container_width=True,
+                        disabled=snap.stop_requested,
+                        key=f"btn_stop_spotify_batch_{snap.job_id}",
+                    ):
+                        if client.stop_spotify_batch_job(snap.job_id):
+                            st.toast(
+                                "🛑 Đang dừng an toàn và bảo toàn các kết quả đã tra cứu...",
+                                icon="🛑",
+                            )
+                            st.rerun()
 
-                    progress_bar.progress(1.0)
-                    status_text.empty()
+                if snap.current_query:
+                    st.caption(f"🎵 Bài vừa xử lý: `{snap.current_query}`")
+                return
+
+            if status == SpotifyJobStatus.FAILED:
+                st.error(f"❌ Lỗi trong quá trình tra cứu hàng loạt: {snap.error_message}")
+            elif status == SpotifyJobStatus.STOPPED:
+                st.warning(
+                    f"🛑 **Đã dừng tra cứu giữa chừng:** Bảo toàn thành công "
+                    f"**{len(snap.results)}/{snap.total_tracks} bài** trong {snap.elapsed_sec}s."
+                )
+            elif status == SpotifyJobStatus.COMPLETED:
+                if st.session_state.get("spotify_batch_notified_job_id") != snap.job_id:
+                    st.session_state.spotify_batch_notified_job_id = snap.job_id
                     st.toast(
-                        f"🎉 Hoàn tất tra cứu {len(batch_res)} bài trong {elapsed_time}s!",
+                        f"🎉 Hoàn tất tra cứu {len(snap.results)} bài trong {snap.elapsed_sec}s!",
                         icon="✅",
                     )
-                except Exception as err:
-                    st.error(f"❌ Lỗi khi tra cứu hàng loạt: {err}")
 
-        # Hiển thị kết quả tra cứu hàng loạt đã lưu trong Session State
-        batch_results = st.session_state.get("spotify_batch_results") or []
-        orig_df = st.session_state.get("spotify_batch_orig_df")
-        elapsed = st.session_state.get("spotify_batch_elapsed", 0.0)
+            batch_results = snap.results or []
+            if not batch_results:
+                return
 
-        if batch_results:
-            st.divider()
-            found_count = sum(1 for r in batch_results if r.get("is_found"))
-            not_found_count = len(batch_results) - found_count
+            found_count = snap.found_count
+            not_found_count = snap.not_found_count
+            elapsed = snap.elapsed_sec
 
             # Thẻ thống kê nhanh
             m_col1, m_col2, m_col3, m_col4 = st.columns(4)
@@ -361,7 +440,10 @@ def render_spotify_view(client: BackendClient):
             )
 
             # Khối hiển thị toàn bộ danh sách Link dạng Text thuần để sao chép nhanh
-            with st.expander("📋 Xem & Sao chép nhanh danh sách toàn bộ Link Spotify (Dạng Text)", expanded=False):
+            with st.expander(
+                "📋 Xem & Sao chép nhanh danh sách toàn bộ Link Spotify (Dạng Text)",
+                expanded=False,
+            ):
                 links_text = "\n".join(
                     str(r.get("spotify_url", "")).strip()
                     for r in batch_results
@@ -373,37 +455,39 @@ def render_spotify_view(client: BackendClient):
                 )
                 st.code(links_text, language=None)
 
-            # Các nút thao tác xuất file và chuyển tiếp sang Quét AI
+            # Các nút thao tác xuất file (có caching) và chuyển tiếp sang Quét AI
             st.markdown("##### 🛠️ Thao Tác Báo Cáo & Chuyển Sang Giám Định AI")
             act_col1, act_col2, act_col3 = st.columns([1, 1, 1.5])
 
             with act_col1:
                 try:
-                    excel_bytes = client.export_spotify_batch_report(
-                        original_df=orig_df, results=batch_results, format="xlsx"
+                    excel_bytes = _get_cached_spotify_export_bytes(
+                        client, snap.job_id, len(batch_results), fmt="xlsx"
                     )
-                    st.download_button(
-                        label="📥 Tải báo cáo Excel (.xlsx)",
-                        data=excel_bytes,
-                        file_name=f"spotify_batch_report_{int(time.time())}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True,
-                    )
+                    if excel_bytes:
+                        st.download_button(
+                            label="📥 Tải báo cáo Excel (.xlsx)",
+                            data=excel_bytes,
+                            file_name=f"spotify_batch_report_{snap.job_id}.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            use_container_width=True,
+                        )
                 except Exception as e:
                     st.error(f"Lỗi tạo Excel: {e}")
 
             with act_col2:
                 try:
-                    csv_bytes = client.export_spotify_batch_report(
-                        original_df=orig_df, results=batch_results, format="csv"
+                    csv_bytes = _get_cached_spotify_export_bytes(
+                        client, snap.job_id, len(batch_results), fmt="csv"
                     )
-                    st.download_button(
-                        label="📥 Tải báo cáo CSV (.csv)",
-                        data=csv_bytes,
-                        file_name=f"spotify_batch_report_{int(time.time())}.csv",
-                        mime="text/csv",
-                        use_container_width=True,
-                    )
+                    if csv_bytes:
+                        st.download_button(
+                            label="📥 Tải báo cáo CSV (.csv)",
+                            data=csv_bytes,
+                            file_name=f"spotify_batch_report_{snap.job_id}.csv",
+                            mime="text/csv",
+                            use_container_width=True,
+                        )
                 except Exception as e:
                     st.error(f"Lỗi tạo CSV: {e}")
 
@@ -415,7 +499,6 @@ def render_spotify_view(client: BackendClient):
                     help="Chuyển toàn bộ danh sách link Spotify/tên bài này sang Tab 2 để tiến hành phân tích AI hàng loạt",
                 )
                 if bridge_btn:
-                    # Trích xuất danh sách link/tên bài chuẩn
                     ai_batch_queries = []
                     for r in batch_results:
                         target = r.get("spotify_url") or r.get("input_query")
@@ -431,3 +514,14 @@ def render_spotify_view(client: BackendClient):
                         f"✅ **Đã nạp {len(ai_batch_queries)} bài vào Tab 'Quét Hàng loạt (Batch Mode)'.** "
                         f"Vui lòng bấm sang **Tab 2** để xem danh sách và bắt đầu thẩm định AI!"
                     )
+
+        # Chỉ kích hoạt auto-refresh fragment mỗi 2 giây khi job đang chạy
+        if hasattr(st, "fragment") and is_job_active:
+
+            @st.fragment(run_every="2s")
+            def _live_spotify_fragment():
+                _render_spotify_batch_dashboard(in_fragment=True)
+
+            _live_spotify_fragment()
+        else:
+            _render_spotify_batch_dashboard(in_fragment=False)

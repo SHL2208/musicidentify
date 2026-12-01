@@ -55,7 +55,7 @@ PACKAGING_ONLY_WORDS = {
     "full",
     "remaster",
     "remastered",
-    "performance",
+        "performance",
 }
 ORIGINAL_EDITION_PHRASES = {
     "phien ban chinh",
@@ -1274,6 +1274,7 @@ class SpotifyService(ISpotifyService):
         queries: list[dict[str, Any] | str],
         max_workers: int = SPOTIFY_BATCH_WORKERS,
         on_progress: Callable[[int, int, dict[str, Any]], None] | None = None,
+        stop_check: Callable[[], bool] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Tra cứu hàng loạt danh sách bài hát trên Spotify bằng Multi-threading Pool.
@@ -1374,9 +1375,19 @@ class SpotifyService(ISpotifyService):
                 "raw_input_meta": raw_m,
             }
 
+        def _is_stopped() -> bool:
+            if not stop_check:
+                return False
+            try:
+                return bool(stop_check())
+            except Exception:
+                return False
+
         def _worker(
             group_items: list[tuple[int, str, str, dict[str, Any]]],
         ) -> list[tuple[int, dict[str, Any]]]:
+            if _is_stopped():
+                return []
             _, rep_query, rep_artist, _ = group_items[0]
             match_res: dict[str, Any] | None = None
             try:
@@ -1394,9 +1405,12 @@ class SpotifyService(ISpotifyService):
 
         # Thực thi đa luồng trên các nhóm đã khử trùng lặp
         workers = max(1, min(max_workers, 8))
-        with ThreadPoolExecutor(max_workers=workers) as executor:
+        executor = ThreadPoolExecutor(max_workers=workers)
+        try:
             futures = [executor.submit(_worker, dedup_groups[k]) for k in group_order]
             for future in as_completed(futures):
+                if future.cancelled():
+                    continue
                 group_results = future.result()
                 for idx_res, res_item in group_results:
                     results[idx_res] = res_item
@@ -1407,6 +1421,12 @@ class SpotifyService(ISpotifyService):
                                 on_progress(completed_count, total_count, res_item)
                             except Exception:
                                 pass
+                if _is_stopped():
+                    for pending in futures:
+                        pending.cancel()
+                    break
+        finally:
+            executor.shutdown(wait=not _is_stopped(), cancel_futures=True)
 
         return [r for r in results if r is not None]
 

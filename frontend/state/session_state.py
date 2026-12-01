@@ -51,3 +51,11 @@ def init_session_state():
         st.session_state.enable_spotify = bool(
             ENABLE_SPOTIFY_SEARCH or ENABLE_SPOTIFY_PRE_SEARCH or ENABLE_SPOTIFY_EARLY_EXIT
         )
+    if "spotify_batch_job_id" not in st.session_state:
+        st.session_state.spotify_batch_job_id = None
+    if "spotify_uploaded_file_sig" not in st.session_state:
+        st.session_state.spotify_uploaded_file_sig = None
+    if "spotify_parsed_items" not in st.session_state:
+        st.session_state.spotify_parsed_items = []
+    if "spotify_parsed_orig_df" not in st.session_state:
+        st.session_state.spotify_parsed_orig_df = None

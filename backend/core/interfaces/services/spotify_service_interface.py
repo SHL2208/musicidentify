@@ -39,9 +39,11 @@ class ISpotifyService(ABC):
         queries: list[dict[str, str]],
         max_workers: int = 4,
         on_progress: Any = None,
+        stop_check: Any = None,
     ) -> list[dict[str, Any]]:
         """
         Tra cứu hàng loạt danh sách bài hát trên Spotify bằng Multi-threading Concurrency Pool.
         Mỗi query là một dict {"query": ..., "artist": ...} hoặc chuỗi query.
+        Hỗ trợ stop_check() trả về True để dừng sớm an toàn.
         """
         pass

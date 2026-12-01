@@ -22,6 +22,7 @@ class BackendClient:
         self.batch_controller = self.container.batch_controller
         self.report_controller = self.container.report_controller
         self.batch_job_manager = self.container.batch_job_manager
+        self.spotify_batch_job_manager = self.container.spotify_batch_job_manager
 
     def detect_single_track(
         self,
@@ -68,6 +69,27 @@ class BackendClient:
         if not resp.success:
             return []
         return resp.data or []
+
+    def start_spotify_batch_job(
+        self,
+        queries: list[dict | str],
+        original_df: Any = None,
+        max_workers: int = 4,
+    ) -> str:
+        """Khởi chạy tác vụ tra cứu Spotify hàng loạt chạy ngầm theo job_id độc lập."""
+        return self.spotify_batch_job_manager.submit_job(
+            queries=queries,
+            original_df=original_df,
+            max_workers=max_workers,
+        )
+
+    def get_spotify_batch_snapshot(self, job_id: str | None):
+        """Lấy bản chụp trạng thái mới nhất của phiên tra cứu Spotify theo job_id."""
+        return self.spotify_batch_job_manager.get_snapshot(job_id)
+
+    def stop_spotify_batch_job(self, job_id: str | None) -> bool:
+        """Yêu cầu dừng an toàn tác vụ tra cứu Spotify đang chạy theo job_id."""
+        return self.spotify_batch_job_manager.stop_job(job_id)
 
     def parse_spotify_batch_input(self, input_data: str | Path) -> tuple[list[dict], Any]:
         """Bóc tách danh sách bài hát từ file hoặc text."""

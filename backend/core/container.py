@@ -15,8 +15,8 @@ from ..services.batch_service import BatchService
 from ..services.detection_service import DetectionService
 from ..services.fakeprint_detector_service import FakeprintDetectorService
 from ..services.gemini_classifier_service import GeminiClassifierService
-from ..services.local_llm_classifier_service import LocalLLMClassifierService
-from ..services.routing_classifier_service import RoutingClassifierService
+# from ..services.local_llm_classifier_service import LocalLLMClassifierService
+# from ..services.routing_classifier_service import RoutingClassifierService
 from ..services.report_service import ReportService
 from ..services.resolver_service import InputResolverService
 from ..services.signal_analyzer_service import SignalAnalyzerService
@@ -28,13 +28,13 @@ from .config import (
     DEFAULT_GEMINI_MODEL,
     GEMINI_API_KEYS,
     GEMINI_FALLBACK_MODELS,
-    LOCAL_DEFAULT_MODEL,
-    LOCAL_FALLBACK_MODELS,
-    LOCAL_MODEL_API_KEY,
-    LOCAL_MODEL_BASE_URL,
+    # LOCAL_DEFAULT_MODEL,
+    # LOCAL_FALLBACK_MODELS,
+    # LOCAL_MODEL_API_KEY,
+    # LOCAL_MODEL_BASE_URL,
     OUTPUT_DIR,
     TEMP_DIR,
-    USE_LOCAL_MODEL,
+    # USE_LOCAL_MODEL,
     get_ffmpeg_binary,
 )
 from .database import is_database_available
@@ -102,23 +102,24 @@ class AppContainer:
                 model_name=default_model or DEFAULT_GEMINI_MODEL,
                 fallback_models=fallback_models or GEMINI_FALLBACK_MODELS,
             )
-            local_classifier = None
-            if LOCAL_MODEL_BASE_URL and (LOCAL_MODEL_API_KEY or USE_LOCAL_MODEL):
-                local_classifier = LocalLLMClassifierService(
-                    base_url=LOCAL_MODEL_BASE_URL,
-                    api_key=LOCAL_MODEL_API_KEY,
-                    model_name=default_model if (default_model and "/" in default_model) else LOCAL_DEFAULT_MODEL,
-                    fallback_models=LOCAL_FALLBACK_MODELS,
-                )
-
-            if local_classifier:
-                self.classifier: IAIClassifier = RoutingClassifierService(
-                    local_classifier=local_classifier,
-                    cloud_classifier=cloud_classifier,
-                    use_local_default=USE_LOCAL_MODEL,
-                )
-            else:
-                self.classifier: IAIClassifier = cloud_classifier
+            # local_classifier = None
+            # if LOCAL_MODEL_BASE_URL and (LOCAL_MODEL_API_KEY or USE_LOCAL_MODEL):
+            #     local_classifier = LocalLLMClassifierService(
+            #         base_url=LOCAL_MODEL_BASE_URL,
+            #         api_key=LOCAL_MODEL_API_KEY,
+            #         model_name=default_model if (default_model and "/" in default_model) else LOCAL_DEFAULT_MODEL,
+            #         fallback_models=LOCAL_FALLBACK_MODELS,
+            #     )
+            #
+            # if local_classifier:
+            #     self.classifier: IAIClassifier = RoutingClassifierService(
+            #         local_classifier=local_classifier,
+            #         cloud_classifier=cloud_classifier,
+            #         use_local_default=USE_LOCAL_MODEL,
+            #     )
+            # else:
+            #     self.classifier: IAIClassifier = cloud_classifier
+            self.classifier: IAIClassifier = cloud_classifier
         self.spotify_service: ISpotifyService = SpotifyService()
         self.resolver: IInputResolver = InputResolverService(spotify_service=self.spotify_service)
         self.report_service: IReportService = ReportService(report_repo=self.report_repository)
@@ -151,11 +152,15 @@ class AppContainer:
             report_service=self.report_service, track_repo=self.track_repository
         )
         from ..services.batch_job_manager import get_batch_job_manager
+        from ..services.spotify_batch_job_manager import get_spotify_batch_job_manager
 
         self.batch_job_manager = get_batch_job_manager(
             batch_service=self.batch_service,
             resolver=self.resolver,
             report_service=self.report_service,
+        )
+        self.spotify_batch_job_manager = get_spotify_batch_job_manager(
+            spotify_service=self.spotify_service
         )
 
 

@@ -3,9 +3,10 @@ from pathlib import Path
 from typing import Any
 
 from backend.api.schemas.dtos import BatchDetectRequest, ExportReportRequest, TrackDetectRequest
-from backend.core.config import SPOTIFY_SEARCH_LIMIT
+from backend.core.config import SONG_TYPE_BATCH_WORKERS, SPOTIFY_SEARCH_LIMIT
 from backend.core.container import get_container
 from backend.core.models.entities import BatchReport, DetectionResult, TrackItem
+from backend.core.models.song_type import SongTypeRequestItem, SongTypeResult
 
 
 class BackendClient:
@@ -21,8 +22,10 @@ class BackendClient:
         self.track_controller = self.container.track_controller
         self.batch_controller = self.container.batch_controller
         self.report_controller = self.container.report_controller
+        self.song_type_controller = self.container.song_type_controller
         self.batch_job_manager = self.container.batch_job_manager
         self.spotify_batch_job_manager = self.container.spotify_batch_job_manager
+        self.song_type_batch_job_manager = self.container.song_type_batch_job_manager
 
     def detect_single_track(
         self,
@@ -290,3 +293,69 @@ class BackendClient:
                 name, regex_pattern=regex_pattern, notes=notes
             )
         return False
+
+    # =========================================================================
+    # SONG TYPE CLASSIFICATION (TAB 4 - 0% SPOTIFY API QUOTA)
+    # =========================================================================
+    def classify_song_type(
+        self,
+        title: str,
+        artist: str = "",
+        use_public_lookup: bool = True,
+        use_gemini: bool = True,
+        bypass_cache: bool = False,
+    ) -> SongTypeResult:
+        resp = self.song_type_controller.classify_single(
+            title=title,
+            artist=artist,
+            use_public_lookup=use_public_lookup,
+            use_gemini=use_gemini,
+            bypass_cache=bypass_cache,
+        )
+        if not resp.success or resp.data is None:
+            raise RuntimeError(resp.error or resp.message)
+        return resp.data
+
+    def parse_song_type_batch_input(
+        self, input_data: str | Path | Any
+    ) -> tuple[list[SongTypeRequestItem], Any]:
+        resp = self.song_type_controller.parse_batch_input(input_data)
+        if not resp.success or resp.data is None:
+            raise RuntimeError(resp.error or resp.message)
+        return resp.data
+
+    def start_song_type_batch_job(
+        self,
+        items: list[SongTypeRequestItem],
+        original_df: Any = None,
+        use_public_lookup: bool = True,
+        use_gemini: bool = True,
+        max_workers: int = SONG_TYPE_BATCH_WORKERS,
+    ) -> str:
+        return self.song_type_batch_job_manager.submit_job(
+            items=items,
+            original_df=original_df,
+            use_public_lookup=use_public_lookup,
+            use_gemini=use_gemini,
+            max_workers=max_workers,
+        )
+
+    def get_song_type_batch_snapshot(self, job_id: str | None):
+        return self.song_type_batch_job_manager.get_snapshot(job_id)
+
+    def stop_song_type_batch_job(self, job_id: str | None) -> bool:
+        return self.song_type_batch_job_manager.stop_job(job_id)
+
+    def export_song_type_report(
+        self,
+        original_df: Any,
+        results: list[SongTypeResult],
+        evaluation: dict[str, Any] | None = None,
+        format: str = "xlsx",
+    ) -> bytes:
+        return self.container.report_service.export_song_type_report(
+            original_df=original_df,
+            results=results,
+            evaluation=evaluation,
+            format=format,
+        )

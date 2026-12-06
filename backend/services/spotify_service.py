@@ -55,7 +55,7 @@ PACKAGING_ONLY_WORDS = {
     "full",
     "remaster",
     "remastered",
-        "performance",
+    "performance",
 }
 ORIGINAL_EDITION_PHRASES = {
     "phien ban chinh",
@@ -174,7 +174,8 @@ CHANNEL_LABEL_KEYWORDS = {
 }
 ARTIST_PREFIX_REGEX = re.compile(r"(?i)^(?:by|ft\.?|feat\.?)\s+")
 VERSION_DECIMAL_ZERO_REGEX = re.compile(r"(\d+)\.0+\b")
-ARTIST_SPLIT_REGEX = re.compile(r"(?i)(?:\s*[,;]\s*|\s+(?:&|x|ft\.?|feat\.?)\s+)")
+ARTIST_SPLIT_REGEX = re.compile(
+    r"(?i)(?:\s*[,;]\s*|\s+(?:&|x|ft\.?|feat\.?)\s+)")
 
 
 def _clean_str(text: str) -> str:
@@ -205,7 +206,8 @@ def _normalize_qualifier_tokens(text: str) -> list[str]:
     norm = re.sub(r"\bcha\s+cha(?:\s+cha)?\b", "chacha", norm)
     norm = re.sub(r"\bchachacha\b", "chacha", norm)
     norm = re.sub(r"\blo\s+fi\b", "lofi", norm)
-    norm = re.sub(r"\b(?:speed\s*up|sped\s*up|speedup|spedup)\b", "speedup", norm)
+    norm = re.sub(r"\b(?:speed\s*up|sped\s*up|speedup|spedup)\b",
+                  "speedup", norm)
     norm = re.sub(r"\b(?:rmix|rm)\b", "remix", norm)
     norm = re.sub(r"\bbalad\b", "ballad", norm)
     norm = re.sub(r"\bkhong\s+loi\b", "instrumental", norm)
@@ -293,7 +295,8 @@ def _extract_version_profile(title: str) -> dict[str, Any]:
     # Xử lý hậu tố phiên bản đứng cuối câu không có ngoặc/gạch (vd: 'Tên Bài Remix', 'Tên Bài Beat')
     base_tokens_raw = _normalize_qualifier_tokens(base_work)
     while len(base_tokens_raw) >= 2 and base_tokens_raw[-1] in (
-        BEAT_KEYWORDS | {"remix", "mix", "karaoke", "instrumental", "lofi", "acoustic"}
+        BEAT_KEYWORDS | {"remix", "mix", "karaoke",
+                         "instrumental", "lofi", "acoustic"}
     ):
         qualifier_chunks.append(base_tokens_raw.pop())
         base_work = " ".join(base_tokens_raw)
@@ -352,7 +355,8 @@ def _are_version_profiles_compatible(
     if not q_vars and not q_mods and not q_prof["is_beat"]:
         if c_vars or c_mods:
             return False, 0.0
-        soft_bonus = 0.01 if (q_prof.get("soft_tags") and q_prof["soft_tags"] == c_prof.get("soft_tags")) else 0.0
+        soft_bonus = 0.01 if (q_prof.get(
+            "soft_tags") and q_prof["soft_tags"] == c_prof.get("soft_tags")) else 0.0
         return True, 0.02 + soft_bonus
 
     # 3. Người dùng yêu cầu phiên bản cụ thể
@@ -451,7 +455,8 @@ def _compute_artist_score(
 
     base_seq_score = SequenceMatcher(None, target_norm, cand_norm).ratio()
     target_list = _split_artists(target_artist)
-    cand_list = [_clean_str(_strip_artist_prefix(a)) for a in cand_artists_raw if _clean_str(a)]
+    cand_list = [_clean_str(_strip_artist_prefix(a))
+                 for a in cand_artists_raw if _clean_str(a)]
     if not cand_list:
         cand_list = _split_artists(cand_artist_str)
     if not target_list or not cand_list:
@@ -482,7 +487,8 @@ def _compute_artist_score(
         return SequenceMatcher(None, t_a, c_a).ratio()
 
     # Tách nghệ sĩ thật khỏi tên kênh/label phụ (nhưng giữ nguyên nếu toàn bộ chỉ có tên kênh/label)
-    non_channel_targets = [ta for ta in target_list if not _is_channel_or_label(ta)]
+    non_channel_targets = [
+        ta for ta in target_list if not _is_channel_or_label(ta)]
     effective_targets = non_channel_targets if non_channel_targets else target_list
 
     # Kiểm tra nghệ sĩ chính (vị trí đầu tiên của nghệ sĩ thật) phải khớp ngưỡng tối thiểu
@@ -510,7 +516,8 @@ def _compute_artist_score(
         else:
             ca_tokens = set(ca.split())
             ca_ns = ca.replace(" ", "")
-            is_remixer_from_title = bool(mods_pool and (ca_tokens & mods_pool or ca_ns in mods_pool))
+            is_remixer_from_title = bool(mods_pool and (
+                ca_tokens & mods_pool or ca_ns in mods_pool))
             if is_remixer_from_title:
                 matched_cands += 1
             else:
@@ -533,7 +540,7 @@ def _contains_token_sequence(haystack_tokens: list[str], needle_tokens: list[str
         return False
     n_len = len(needle_tokens)
     for i in range(len(haystack_tokens) - n_len + 1):
-        if haystack_tokens[i : i + n_len] == needle_tokens:
+        if haystack_tokens[i: i + n_len] == needle_tokens:
             return True
     return False
 
@@ -573,7 +580,7 @@ def _remove_matched_artist_tokens(
             for i in range(len(q_tokens) - n_art + 1):
                 if any(idx in matched_indices for idx in range(i, i + n_art)):
                     continue
-                if q_tokens[i : i + n_art] == art_tokens:
+                if q_tokens[i: i + n_art] == art_tokens:
                     # Không xóa hết toàn bộ query nếu làm rỗng hoàn toàn
                     if len(matched_indices) + n_art < len(q_tokens):
                         matched_indices.update(range(i, i + n_art))
@@ -596,7 +603,8 @@ def _remove_matched_artist_tokens(
     if not matched_any:
         return query_norm, False
 
-    remaining = [tok for i, tok in enumerate(q_tokens) if i not in matched_indices]
+    remaining = [tok for i, tok in enumerate(
+        q_tokens) if i not in matched_indices]
     return " ".join(remaining).strip(), True
 
 
@@ -665,7 +673,8 @@ class SpotifyService(ISpotifyService):
         timeout_seconds: float = 4.0,
         cache_service: SpotifyCacheService | None = None,
     ):
-        self.client_id = (client_id if client_id is not None else SPOTIFY_CLIENT_ID).strip()
+        self.client_id = (
+            client_id if client_id is not None else SPOTIFY_CLIENT_ID).strip()
         self.client_secret = (
             client_secret if client_secret is not None else SPOTIFY_CLIENT_SECRET
         ).strip()
@@ -702,7 +711,8 @@ class SpotifyService(ISpotifyService):
             if self.client_id and self.client_secret:
                 try:
                     auth_header = base64.b64encode(
-                        f"{self.client_id}:{self.client_secret}".encode("utf-8")
+                        f"{self.client_id}:{self.client_secret}".encode(
+                            "utf-8")
                     ).decode("utf-8")
                     token_url = "https://accounts.spotify.com/api/token"
                     data = urllib.parse.urlencode({"grant_type": "client_credentials"}).encode(
@@ -726,7 +736,8 @@ class SpotifyService(ISpotifyService):
                         self._access_token = res_json.get("access_token")
                         expires_in = int(res_json.get("expires_in", 3600))
                         self._token_expires_at = time.time() + expires_in
-                        logger.info("🟢 [SpotifyService] Đã cấp mới Access Token thành công.")
+                        logger.info(
+                            "🟢 [SpotifyService] Đã cấp mới Access Token thành công.")
                         return self._access_token
                 except Exception as e:
                     logger.warning(
@@ -752,15 +763,18 @@ class SpotifyService(ISpotifyService):
                     anon_token = res_json.get("accessToken")
                     if anon_token:
                         self._access_token = anon_token
-                        expires_in = int(res_json.get("accessTokenExpirationTimestampMs", 0)) / 1000
+                        expires_in = int(res_json.get(
+                            "accessTokenExpirationTimestampMs", 0)) / 1000
                         if expires_in > now:
                             self._token_expires_at = expires_in
                         else:
                             self._token_expires_at = now + 1800
-                        logger.info("🟢 [SpotifyService] Đã lấy Public Web Token thành công.")
+                        logger.info(
+                            "🟢 [SpotifyService] Đã lấy Public Web Token thành công.")
                         return self._access_token
             except Exception as e:
-                logger.debug("ℹ️ [SpotifyService] Fallback anonymous token thất bại: %s", e)
+                logger.debug(
+                    "ℹ️ [SpotifyService] Fallback anonymous token thất bại: %s", e)
 
         return None
 
@@ -834,7 +848,8 @@ class SpotifyService(ISpotifyService):
         if self._quota_exceeded and now >= self._quota_reset_at:
             self._quota_exceeded = False
             self._quota_warning_logged = False
-            logger.info("🟢 [SpotifyService] Circuit Breaker: Hết thời gian phạt 429, tự động mở lại kết nối Spotify API.")
+            logger.info(
+                "🟢 [SpotifyService] Circuit Breaker: Hết thời gian phạt 429, tự động mở lại kết nối Spotify API.")
 
         token = self._get_access_token()
         if token and not self._premium_required and not self._quota_exceeded:
@@ -859,7 +874,8 @@ class SpotifyService(ISpotifyService):
                     with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
                         data = json.loads(resp.read().decode("utf-8"))
                         items = (data.get("tracks") or {}).get("items") or []
-                        results = [self._parse_track_item(it) for it in items if it]
+                        results = [self._parse_track_item(
+                            it) for it in items if it]
                         if results:
                             return results
                         return []
@@ -872,7 +888,8 @@ class SpotifyService(ISpotifyService):
 
                     # Xử lý HTTP 401 Unauthorized (token hết hạn/bị thu hồi): làm mới token và thử lại
                     if e.code == 401 and attempt < max_retries:
-                        logger.info("🔄 [SpotifyService] HTTP 401: Làm mới Access Token và thử lại...")
+                        logger.info(
+                            "🔄 [SpotifyService] HTTP 401: Làm mới Access Token và thử lại...")
                         with self._token_lock:
                             self._access_token = None
                             self._token_expires_at = 0.0
@@ -886,7 +903,8 @@ class SpotifyService(ISpotifyService):
                         retry_after = 2
                         if getattr(e, "headers", None):
                             try:
-                                retry_after = max(1, int(e.headers.get("Retry-After", 2)))
+                                retry_after = max(
+                                    1, int(e.headers.get("Retry-After", 2)))
                             except (ValueError, TypeError):
                                 retry_after = 2
 
@@ -950,10 +968,12 @@ class SpotifyService(ISpotifyService):
                         )
                         time.sleep(wait_s)
                         continue
-                    logger.warning("⚠️ [SpotifyService] Lỗi khi gọi Spotify Search API: %s", e)
+                    logger.warning(
+                        "⚠️ [SpotifyService] Lỗi khi gọi Spotify Search API: %s", e)
                     break
                 except Exception as e:
-                    logger.warning("⚠️ [SpotifyService] Lỗi khi gọi Spotify Search API: %s", e)
+                    logger.warning(
+                        "⚠️ [SpotifyService] Lỗi khi gọi Spotify Search API: %s", e)
                     break
 
         # Khi không có kết quả hợp lệ hoặc cạn quota, trả về fallback an toàn
@@ -1007,7 +1027,8 @@ class SpotifyService(ISpotifyService):
                     if data:
                         return self._parse_track_item(data)
             except Exception as e:
-                logger.debug("ℹ️ [SpotifyService] Lỗi lấy track qua API v1: %s", e)
+                logger.debug(
+                    "ℹ️ [SpotifyService] Lỗi lấy track qua API v1: %s", e)
 
         # 2. Fallback qua Spotify OEmbed API (Hoạt động công khai 100% không cần token)
         try:
@@ -1045,7 +1066,8 @@ class SpotifyService(ISpotifyService):
                     "is_official_api": False,
                 }
         except Exception as e:
-            logger.warning("⚠️ [SpotifyService] OEmbed fallback cũng thất bại: %s", e)
+            logger.warning(
+                "⚠️ [SpotifyService] OEmbed fallback cũng thất bại: %s", e)
 
         return None
 
@@ -1058,8 +1080,10 @@ class SpotifyService(ISpotifyService):
         """Chấm điểm và chọn ứng viên khớp nhất theo tiêu chuẩn High Precision + Version-Aware Matching."""
         q_prof = _extract_version_profile(title)
         target_title_norm = q_prof["base_norm"] or _clean_str(title)
-        target_title_vnorm = q_prof["base_vnorm"] or _clean_str(_normalize_version_str(title))
-        target_artist_norm = _clean_str(_strip_artist_prefix(artist)) if artist else ""
+        target_title_vnorm = q_prof["base_vnorm"] or _clean_str(
+            _normalize_version_str(title))
+        target_artist_norm = _clean_str(
+            _strip_artist_prefix(artist)) if artist else ""
 
         q_artists_list = _split_artists(artist) if artist else []
         q_artist_tokens: set[str] = set()
@@ -1082,7 +1106,8 @@ class SpotifyService(ISpotifyService):
             raw_artists = cand.get("artists_list") or [
                 p.strip() for p in str(cand.get("artist", "")).split(",") if p.strip()
             ]
-            cand_artists_list = [_clean_str(_strip_artist_prefix(a)) for a in raw_artists if _clean_str(a)]
+            cand_artists_list = [_clean_str(_strip_artist_prefix(
+                a)) for a in raw_artists if _clean_str(a)]
             cand_artist_tokens: set[str] = set()
             cand_artists_nospace: set[str] = set()
             for a in cand_artists_list:
@@ -1180,20 +1205,24 @@ class SpotifyService(ISpotifyService):
         - Nếu có artist, giữ base_title + tối đa 2 remixer tokens (không ép từ khóa dễ lệch như 'Speedup'/'Không lời').
         """
         q_prof = _extract_version_profile(clean_title)
-        base_q = q_prof["base_title"] or _strip_noise(clean_title) or clean_title
+        base_q = q_prof["base_title"] or _strip_noise(
+            clean_title) or clean_title
         base_q = re.sub(r'[?!"]+', " ", base_q)
         base_q = " ".join(base_q.split()).strip() or clean_title
 
         search_artist = ""
         if artist and artist.strip():
             raw_artists = _split_artists_raw(artist)
-            non_channel = [a for a in raw_artists if not _is_channel_or_label(_clean_str(a))]
+            non_channel = [
+                a for a in raw_artists if not _is_channel_or_label(_clean_str(a))]
             chosen = non_channel if non_channel else raw_artists
-            search_artist = chosen[0] if chosen else _strip_artist_prefix(artist)
+            search_artist = chosen[0] if chosen else _strip_artist_prefix(
+                artist)
 
         # Bổ sung modifier (tên remixer, tối đa 2 từ không phải số) giúp tìm đúng bản remix trong top 30
         base_tokens = set(_clean_str(base_q).split())
-        artist_tokens = set(_clean_str(search_artist).split()) if search_artist else set()
+        artist_tokens = set(_clean_str(search_artist).split()
+                            ) if search_artist else set()
         extra_tokens: list[str] = []
         for mod in sorted(q_prof["specific_modifiers"]):
             if mod.isdigit() or mod in base_tokens or mod in artist_tokens:
@@ -1229,18 +1258,22 @@ class SpotifyService(ISpotifyService):
             return None
 
         # 1. BƯỚC 1: Kiểm tra Persistent Cache (SQLite)
-        is_hit, cached_result = self.cache_service.get(clean_title, artist=artist)
+        is_hit, cached_result = self.cache_service.get(
+            clean_title, artist=artist)
         if is_hit:
             return cached_result
 
         # 2. BƯỚC 2: Làm sạch query và gọi Spotify Search API đúng 1-Shot (limit >= 30, 0 extra quota)
-        search_limit = max(limit, 30)
-        search_q, search_artist = self._build_1shot_search_params(clean_title, artist=artist)
-        candidates = self.search_tracks(query=search_q, artist=search_artist, limit=search_limit)
+        search_q, search_artist = self._build_1shot_search_params(
+            clean_title, artist=artist)
+        candidates = self.search_tracks(
+            query=search_q, artist=search_artist, limit=limit)
 
         # Kiểm tra xem có phải lỗi API/hết quota/mất mạng không
-        had_api_failure = any(c.get("id") == "search_fallback" for c in candidates)
-        official_candidates = [c for c in candidates if c.get("is_official_api")]
+        had_api_failure = any(
+            c.get("id") == "search_fallback" for c in candidates)
+        official_candidates = [
+            c for c in candidates if c.get("is_official_api")]
 
         # 3. BƯỚC 3: So khớp xếp hạng bằng High Precision Matching Engine (tuyệt đối không gọi thêm fallback API)
         best_cand: dict[str, Any] | None = None
@@ -1260,13 +1293,15 @@ class SpotifyService(ISpotifyService):
         if best_cand:
             best_cand["match_score"] = round(best_score, 2)
             # Lưu Positive Cache (TTL 7 ngày)
-            self.cache_service.set(clean_title, artist=artist, data=best_cand, is_found=True)
+            self.cache_service.set(
+                clean_title, artist=artist, data=best_cand, is_found=True)
             return best_cand
 
         # KHÔNG ĐẠT NGƯỠNG: Tuyệt đối KHÔNG trả về candidates[0] và KHÔNG gọi fallback tốn quota!
         # Chỉ lưu Negative Cache nếu API không bị lỗi (tránh cache nhầm lỗi 503/429/timeout)
         if not had_api_failure:
-            self.cache_service.set(clean_title, artist=artist, data=None, is_found=False)
+            self.cache_service.set(
+                clean_title, artist=artist, data=None, is_found=False)
         return None
 
     def batch_search_tracks(
@@ -1311,7 +1346,8 @@ class SpotifyService(ISpotifyService):
             normalized_inputs.append((idx, q, artist, raw_meta))
 
         # Gom nhóm các bài trùng lặp để mỗi bài duy nhất chỉ gọi API tối đa 1 lần
-        dedup_groups: dict[str, list[tuple[int, str, str, dict[str, Any]]]] = {}
+        dedup_groups: dict[str,
+                           list[tuple[int, str, str, dict[str, Any]]]] = {}
         group_order: list[str] = []
         for inp in normalized_inputs:
             idx_val, query_val, artist_val, _ = inp
@@ -1345,14 +1381,21 @@ class SpotifyService(ISpotifyService):
                 and match_res.get("spotify_url")
                 and not str(match_res.get("id", "")).startswith("search_fallback")
             )
-            final_spotify_url = match_res.get("spotify_url") if is_official_found else None
-            final_spotify_id = match_res.get("id") if is_official_found else None
-            final_spotify_title = match_res.get("title") if is_official_found else None
-            final_spotify_artist = match_res.get("artist") if is_official_found else None
-            final_spotify_album = match_res.get("album") if is_official_found else None
-            final_release_date = match_res.get("release_date") if is_official_found else None
+            final_spotify_url = match_res.get(
+                "spotify_url") if is_official_found else None
+            final_spotify_id = match_res.get(
+                "id") if is_official_found else None
+            final_spotify_title = match_res.get(
+                "title") if is_official_found else None
+            final_spotify_artist = match_res.get(
+                "artist") if is_official_found else None
+            final_spotify_album = match_res.get(
+                "album") if is_official_found else None
+            final_release_date = match_res.get(
+                "release_date") if is_official_found else None
             final_isrc = match_res.get("isrc") if is_official_found else None
-            final_score = match_res.get("match_score", 1.0) if is_official_found else 0.0
+            final_score = match_res.get(
+                "match_score", 1.0) if is_official_found else 0.0
 
             return {
                 "index": i + 1,
@@ -1394,9 +1437,11 @@ class SpotifyService(ISpotifyService):
                 if self.is_spotify_url(rep_query):
                     match_res = self.get_track_by_url(rep_query)
                 elif rep_query:
-                    match_res = self.find_best_match(rep_query, artist=rep_artist)
+                    match_res = self.find_best_match(
+                        rep_query, artist=rep_artist)
             except Exception as exc:
-                logger.warning("Lỗi tra cứu Spotify bài '%s': %s", rep_query, exc)
+                logger.warning(
+                    "Lỗi tra cứu Spotify bài '%s': %s", rep_query, exc)
 
             return [
                 (i, _build_result_record(i, q_val, a_val, raw_m, match_res))
@@ -1407,7 +1452,8 @@ class SpotifyService(ISpotifyService):
         workers = max(1, min(max_workers, 8))
         executor = ThreadPoolExecutor(max_workers=workers)
         try:
-            futures = [executor.submit(_worker, dedup_groups[k]) for k in group_order]
+            futures = [executor.submit(_worker, dedup_groups[k])
+                       for k in group_order]
             for future in as_completed(futures):
                 if future.cancelled():
                     continue
@@ -1418,7 +1464,8 @@ class SpotifyService(ISpotifyService):
                         completed_count += 1
                         if on_progress:
                             try:
-                                on_progress(completed_count, total_count, res_item)
+                                on_progress(completed_count,
+                                            total_count, res_item)
                             except Exception:
                                 pass
                 if _is_stopped():

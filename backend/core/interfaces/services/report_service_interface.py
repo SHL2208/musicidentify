@@ -24,3 +24,13 @@ class IReportService(ABC):
     ) -> bytes:
         """Ghép nối kết quả tra cứu Spotify vào DataFrame gốc (đối soát 1-1) và xuất ra bytes."""
         return b""
+
+    def export_song_type_report(
+        self,
+        original_df: any,
+        results: list[any],
+        evaluation: dict | None = None,
+        format: str = "xlsx",
+    ) -> bytes:
+        """Ghép nối kết quả phân loại Song Type vào DataFrame gốc (kèm sheet Evaluation) và xuất bytes."""
+        return b""

@@ -318,3 +318,112 @@ class ReportService(IReportService):
             merged_df.to_excel(buffer, index=False, engine="openpyxl")
             buffer.seek(0)
             return buffer.getvalue()
+
+    def export_song_type_report(
+        self,
+        original_df: Any,
+        results: list[Any],
+        evaluation: dict[str, Any] | None = None,
+        format: str = "xlsx",
+    ) -> bytes:
+        """Ghép nối kết quả phân loại Song Type vào DataFrame gốc (đối soát 1-1) và xuất Excel/CSV."""
+        import io
+        import pandas as pd
+        from ..core.utils import clean_excel_text
+
+        st_rows: list[dict[str, Any]] = []
+        has_gt = any(getattr(r, "ground_truth", None) is not None for r in results)
+
+        for r in results:
+            row_dict: dict[str, Any] = {
+                "Predicted Song Type": getattr(r, "display_label", str(r.song_type.value)),
+                "Predicted Code": r.song_type.value,
+                "Confidence": f"{float(r.confidence) * 100:.0f}%",
+                "Nguồn quyết định": r.source.value,
+                "Lý do": " | ".join(r.reasons or []),
+                "Nghệ sĩ gốc": r.original_artist or "",
+                "Bài gốc": r.original_title or "",
+                "Năm phát hành gốc": r.original_release_date or "",
+                "Link tham chiếu (iTunes/Deezer)": r.reference_url or "",
+                "Spotify Search Link": r.spotify_search_url or "",
+                "Cần review": "Có" if r.needs_review else "Không",
+            }
+            if has_gt:
+                gt_val = r.ground_truth.value if r.ground_truth is not None else ""
+                row_dict["Ground Truth (Chuẩn hóa)"] = gt_val
+                row_dict["Đúng/Sai"] = (
+                    "Đúng" if r.is_correct is True else ("Sai" if r.is_correct is False else "")
+                )
+            st_rows.append(row_dict)
+
+        pred_df = pd.DataFrame(st_rows)
+        if (
+            original_df is not None
+            and isinstance(original_df, pd.DataFrame)
+            and len(original_df) == len(pred_df)
+        ):
+            merged_df = pd.concat(
+                [original_df.reset_index(drop=True), pred_df.reset_index(drop=True)], axis=1
+            )
+        else:
+            base_df = pd.DataFrame(
+                {
+                    "STT": [r.index or (i + 1) for i, r in enumerate(results)],
+                    "Tên bài hát": [r.input_title for r in results],
+                    "Nghệ sĩ": [r.input_artist for r in results],
+                }
+            )
+            merged_df = pd.concat([base_df, pred_df], axis=1)
+
+        if hasattr(merged_df, "map"):
+            merged_df = merged_df.map(clean_excel_text)
+        else:
+            legacy_applymap = getattr(merged_df, "applymap", None)
+            if callable(legacy_applymap):
+                merged_df = legacy_applymap(clean_excel_text)
+
+        if format.lower() == "csv":
+            csv_str = merged_df.to_csv(index=False, encoding="utf-8-sig")
+            return csv_str.encode("utf-8-sig") if isinstance(csv_str, str) else csv_str
+
+        buffer = io.BytesIO()
+        with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+            merged_df.to_excel(writer, sheet_name="SongType_Results", index=False)
+            if evaluation and isinstance(evaluation, dict):
+                per_class = evaluation.get("per_class") or {}
+                eval_rows = []
+                for lbl, metrics in per_class.items():
+                    eval_rows.append(
+                        {
+                            "Nhãn (Class)": lbl,
+                            "Tổng số bài (Support)": metrics.get("total", 0),
+                            "Đúng (TP)": metrics.get("tp", 0),
+                            "Dương tính giả (FP)": metrics.get("fp", 0),
+                            "Bỏ sót (FN)": metrics.get("fn", 0),
+                            "Precision": round(float(metrics.get("precision", 0.0)), 4),
+                            "Recall": round(float(metrics.get("recall", 0.0)), 4),
+                            "F1-Score": round(float(metrics.get("f1_score", 0.0)), 4),
+                        }
+                    )
+                eval_rows.append(
+                    {
+                        "Nhãn (Class)": "OVERALL ACCURACY",
+                        "Tổng số bài (Support)": evaluation.get("total_evaluated", 0),
+                        "Đúng (TP)": evaluation.get("correct", 0),
+                        "Dương tính giả (FP)": "",
+                        "Bỏ sót (FN)": "",
+                        "Precision": "",
+                        "Recall": "",
+                        "F1-Score": round(float(evaluation.get("accuracy", 0.0)), 4),
+                    }
+                )
+                pd.DataFrame(eval_rows).to_excel(writer, sheet_name="Evaluation", index=False)
+
+                matrix = evaluation.get("matrix") or {}
+                if matrix:
+                    cm_df = pd.DataFrame.from_dict(matrix, orient="index")
+                    cm_df.index.name = "Ground Truth \\ Predicted"
+                    cm_df.to_excel(writer, sheet_name="Confusion_Matrix")
+
+        buffer.seek(0)
+        return buffer.getvalue()

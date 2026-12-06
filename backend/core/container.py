@@ -2,6 +2,7 @@ from pathlib import Path
 
 from ..api.controllers.batch_controller import BatchController
 from ..api.controllers.report_controller import ReportController
+from ..api.controllers.song_type_controller import SongTypeController
 from ..api.controllers.track_controller import TrackController
 
 # Concrete Implementations
@@ -20,6 +21,11 @@ from ..services.gemini_classifier_service import GeminiClassifierService
 from ..services.report_service import ReportService
 from ..services.resolver_service import InputResolverService
 from ..services.signal_analyzer_service import SignalAnalyzerService
+from ..services.song_type_cache_service import SongTypeCacheService
+from ..services.song_type_llm_classifier import SongTypeLLMClassifier
+from ..services.song_type_origin_verifier import PublicOriginVerifier
+from ..services.song_type_rule_engine import SongTypeRuleEngine
+from ..services.song_type_service import SongTypeService
 from ..services.spotify_service import SpotifyService
 
 # Core Configurations
@@ -138,6 +144,23 @@ class AppContainer:
             sleep_interval=BATCH_SLEEP_INTERVAL,
         )
 
+        # Song Type Pipeline (Tab 4 - 0% Spotify API Quota)
+        self.song_type_cache = SongTypeCacheService()
+        self.song_type_rule_engine = SongTypeRuleEngine(catalog_repo=self.catalog_repository)
+        self.song_type_origin_verifier = PublicOriginVerifier(
+            cache_service=self.song_type_cache
+        )
+        self.song_type_llm_classifier = SongTypeLLMClassifier(
+            api_keys=api_keys or GEMINI_API_KEYS,
+        )
+        self.song_type_service = SongTypeService(
+            rule_engine=self.song_type_rule_engine,
+            origin_verifier=self.song_type_origin_verifier,
+            llm_classifier=self.song_type_llm_classifier,
+            cache_service=self.song_type_cache,
+            resolver=self.resolver,
+        )
+
         # 3. LAYER 1: CONTROLLERS
         self.track_controller: TrackController = TrackController(
             detection_service=self.detection_service,
@@ -151,7 +174,12 @@ class AppContainer:
         self.report_controller: ReportController = ReportController(
             report_service=self.report_service, track_repo=self.track_repository
         )
+        self.song_type_controller: SongTypeController = SongTypeController(
+            song_type_service=self.song_type_service,
+            resolver=self.resolver,
+        )
         from ..services.batch_job_manager import get_batch_job_manager
+        from ..services.song_type_batch_job_manager import get_song_type_batch_job_manager
         from ..services.spotify_batch_job_manager import get_spotify_batch_job_manager
 
         self.batch_job_manager = get_batch_job_manager(
@@ -161,6 +189,9 @@ class AppContainer:
         )
         self.spotify_batch_job_manager = get_spotify_batch_job_manager(
             spotify_service=self.spotify_service
+        )
+        self.song_type_batch_job_manager = get_song_type_batch_job_manager(
+            song_type_service=self.song_type_service
         )
 
 

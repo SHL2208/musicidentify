@@ -10,6 +10,7 @@ import streamlit as st
 
 from backend.core.config import TEMP_DIR
 from frontend.components.batch_view import render_batch_view
+from frontend.components.song_type_view import render_song_type_view
 from frontend.components.spotify_view import render_spotify_view
 
 # UI Components
@@ -54,11 +55,12 @@ def main():
     )
 
     # Tabs
-    tab1, tab2, tab3 = st.tabs(
+    tab1, tab2, tab3, tab4 = st.tabs(
         [
             "🔍 Thẩm định Đơn bài (Single Track)",
             "📁 Quét Hàng loạt (Batch Mode)",
             "🎧 Tra cứu Spotify (Spotify Search)",
+            "🏷️ Phân loại Song Type",
         ]
     )
 
@@ -288,6 +290,10 @@ def main():
     # TAB 3: SPOTIFY SEARCH
     with tab3:
         render_spotify_view(client)
+
+    # TAB 4: SONG TYPE CLASSIFICATION
+    with tab4:
+        render_song_type_view(client)
 
 
 if __name__ == "__main__":

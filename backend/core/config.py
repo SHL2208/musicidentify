@@ -892,3 +892,21 @@ SPOTIFY_BATCH_WORKERS: int = int(os.getenv("SPOTIFY_BATCH_WORKERS", "4"))
 SPECTROGRAM_PLOTTER_WORKERS: int = int(os.getenv("SPECTROGRAM_PLOTTER_WORKERS", "2"))
 BENCHMARK_WORKERS: int = int(os.getenv("BENCHMARK_WORKERS", "2"))
 
+
+# ==============================================================================
+# SECTION 10: SONG TYPE CLASSIFIER CONFIGURATION (0% SPOTIFY API QUOTA)
+# ==============================================================================
+SONG_TYPE_CACHE_DB_PATH: Path = Path(
+    os.getenv("SONG_TYPE_CACHE_DB_PATH", str(BASE_DIR / "data" / "song_type_cache.sqlite"))
+)
+SONG_TYPE_CACHE_TTL_DAYS: int = int(os.getenv("SONG_TYPE_CACHE_TTL_DAYS", "30"))
+SONG_TYPE_PIPELINE_VERSION: str = os.getenv("SONG_TYPE_PIPELINE_VERSION", "st-v3-public")
+SONG_TYPE_LLM_MODEL: str = os.getenv("SONG_TYPE_LLM_MODEL", "gemini-3.5-flash-lite")
+SONG_TYPE_LLM_BATCH_SIZE: int = int(os.getenv("SONG_TYPE_LLM_BATCH_SIZE", "20"))
+SONG_TYPE_BATCH_WORKERS: int = int(os.getenv("SONG_TYPE_BATCH_WORKERS", "4"))
+SONG_TYPE_DEEZER_MAX_CPS: float = float(os.getenv("SONG_TYPE_DEEZER_MAX_CPS", "6.0"))
+SONG_TYPE_ITUNES_MAX_CPS: float = float(os.getenv("SONG_TYPE_ITUNES_MAX_CPS", "0.8"))
+SONG_TYPE_ITUNES_COUNTRY: str = os.getenv("SONG_TYPE_ITUNES_COUNTRY", "VN").strip().upper() or "VN"
+SONG_TYPE_COVER_MIN_YEAR_GAP: int = int(os.getenv("SONG_TYPE_COVER_MIN_YEAR_GAP", "1"))
+
+

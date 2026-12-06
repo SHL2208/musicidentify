@@ -59,3 +59,13 @@ def init_session_state():
         st.session_state.spotify_parsed_items = []
     if "spotify_parsed_orig_df" not in st.session_state:
         st.session_state.spotify_parsed_orig_df = None
+    if "song_type_single_result" not in st.session_state:
+        st.session_state.song_type_single_result = None
+    if "song_type_batch_job_id" not in st.session_state:
+        st.session_state.song_type_batch_job_id = None
+    if "song_type_uploaded_file_sig" not in st.session_state:
+        st.session_state.song_type_uploaded_file_sig = None
+    if "song_type_parsed_items" not in st.session_state:
+        st.session_state.song_type_parsed_items = []
+    if "song_type_parsed_orig_df" not in st.session_state:
+        st.session_state.song_type_parsed_orig_df = None

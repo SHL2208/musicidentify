@@ -5,21 +5,11 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 
-from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-load_dotenv()
-
-try:
-    import streamlit as st
-
-    if hasattr(st, "secrets"):
-        for _sk, _sv in st.secrets.items():
-            if isinstance(_sv, (str, int, float, bool)) and str(_sk) not in os.environ:
-                os.environ[str(_sk)] = str(_sv)
-except Exception:
-    pass
+# Đồng bộ .env & Streamlit Secrets duy nhất qua backend.core.config
+from . import config as _core_config  # noqa: F401
 
 logger = logging.getLogger(__name__)
 

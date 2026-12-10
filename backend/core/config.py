@@ -95,55 +95,12 @@ def get_configured_gemini_api_keys() -> list[str]:
 GEMINI_API_KEYS: list[str] = get_configured_gemini_api_keys()
 GEMINI_API_KEY: str = GEMINI_API_KEYS[0] if GEMINI_API_KEYS else ""
 
-# # ==============================================================================
-# # SECTION 2.1: LOCAL MODEL / OPENAI-COMPATIBLE PROXY CONFIGURATION
-# # ==============================================================================
-# USE_LOCAL_MODEL: bool = os.getenv("USE_LOCAL_MODEL", "false").strip().lower() in (
-#     "true",
-#     "1",
-#     "yes",
-# )
-# LOCAL_MODEL_BASE_URL: str = os.getenv(
-#     "LOCAL_MODEL_BASE_URL", "http://localhost:20128/v1"
-# ).strip().rstrip("/")
-# LOCAL_MODEL_API_KEY: str = os.getenv("LOCAL_MODEL_API_KEY", "").strip()
-# LOCAL_DEFAULT_MODEL: str = os.getenv(
-#     "LOCAL_MODEL_NAME", "antigravity/gemini-3.8-flash-high"
-# ).strip()
-
-# _local_fallback_env = os.getenv("LOCAL_MODEL_FALLBACKS", "").strip()
-# if _local_fallback_env:
-#     LOCAL_FALLBACK_MODELS: list[str] = [
-#         m.strip() for m in _local_fallback_env.split(",") if m.strip()
-#     ]
-# else:
-#     LOCAL_FALLBACK_MODELS = [
-#         "antigravity/gemini-3.8-flash-high",
-#         "antigravity/gemini-3.8-flash-medium",
-#         "antigravity/gemini-3.7-flash-tiered",
-#         "antigravity/gemini-3.1-flash-lite",
-#     ]
-
 # Model Selection: Gemini 3.8 Flash (chính) -> Gemini 3.7 Flash -> Gemini 3.6 Flash (dự phòng)
-# DEFAULT_GEMINI_MODEL = (
-#     os.getenv("DEFAULT_GEMINI_MODEL", LOCAL_DEFAULT_MODEL if USE_LOCAL_MODEL else "gemini-3.8-flash")
-#     or (LOCAL_DEFAULT_MODEL if USE_LOCAL_MODEL else "gemini-3.8-flash")
-# ).strip()
 DEFAULT_GEMINI_MODEL = (
     os.getenv("DEFAULT_GEMINI_MODEL", "gemini-3.8-flash") or "gemini-3.8-flash"
 ).strip()
 
 # Thứ tự mô hình dự phòng tự động khi cạn Quota hoặc lỗi (Multi-tier Model Failover)
-# DEFAULT_FALLBACK_MODELS = (
-#     LOCAL_FALLBACK_MODELS
-#     if USE_LOCAL_MODEL
-#     else [
-#         "gemini-3.8-flash",
-#         "gemini-3.7-flash",
-#         "gemini-3.6-flash",
-#         "gemini-3.1-flash-lite",
-#     ]
-# )
 DEFAULT_FALLBACK_MODELS = [
     "gemini-3.8-flash",
     "gemini-3.7-flash",
@@ -165,10 +122,6 @@ _base_models = [
     "gemini-3.5-flash",
     "gemini-3.1-flash-lite",
 ]
-# if USE_LOCAL_MODEL:
-#     AVAILABLE_MODELS = list(dict.fromkeys(LOCAL_FALLBACK_MODELS + _base_models))
-# else:
-#     AVAILABLE_MODELS = list(dict.fromkeys(GEMINI_FALLBACK_MODELS + _base_models + LOCAL_FALLBACK_MODELS))
 AVAILABLE_MODELS = list(dict.fromkeys(GEMINI_FALLBACK_MODELS + _base_models))
 
 # ==============================================================================
@@ -191,6 +144,8 @@ MULTI_SEGMENT_TOTAL_DURATION_SEC = (
 )
 BATCH_SLEEP_INTERVAL = float(os.getenv("BATCH_SLEEP_INTERVAL", "0.5"))
 PIPED_TIMEOUT_SECONDS = float(os.getenv("PIPED_TIMEOUT_SECONDS", "4.0"))
+FFMPEG_SUBPROCESS_TIMEOUT_SEC = float(os.getenv("FFMPEG_SUBPROCESS_TIMEOUT_SEC", "45.0"))
+FFMPEG_PROBE_TIMEOUT_SEC = float(os.getenv("FFMPEG_PROBE_TIMEOUT_SEC", "15.0"))
 SPECTROGRAM_DPI = int(os.getenv("SPECTROGRAM_DPI", "80"))
 ATTACH_SPECTROGRAM_TO_LLM = os.getenv(
     "ATTACH_SPECTROGRAM_TO_LLM", "true"

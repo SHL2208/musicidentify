@@ -1,9 +1,6 @@
 import unittest
-from backend.core.config import (
-    OPUS_STREAMING_FAKEPRINT_MIN,
-    OPUS_STREAMING_RIGIDITY_MIN,
-    OPUS_STREAMING_STEM_BLEED_MIN,
-)
+from unittest.mock import MagicMock
+
 from backend.core.models.entities import (
     AcousticMetrics,
     DetectionResult,
@@ -13,7 +10,6 @@ from backend.core.models.entities import (
     WorkType,
 )
 from backend.services.detection_service import DetectionService
-from unittest.mock import MagicMock
 from backend.services.gemini_classifier_service import (
     GeminiResponseSchemaEn,
     GeminiResponseSchemaVi,

@@ -6,11 +6,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from ..core.config import DEFAULT_GEMINI_MODEL, GEMINI_API_KEYS, get_ffmpeg_binary
+from ..core.container import get_container
 from ..core.exceptions import MusicIdentifyException
+from ..core.models.song_type import SongTypeResult
 from .routers.batch import router as batch_router
 from .routers.reports import router as reports_router
 from .routers.tracks import router as tracks_router
-from .schemas.dtos import HealthResponse
+from .schemas.dtos import HealthResponse, SongTypeClassifyRequest, StandardResponse
 
 app = FastAPI(
     title="AI Music Detector API",
@@ -60,6 +62,30 @@ _api_dependencies = [Depends(verify_api_key)]
 app.include_router(tracks_router, prefix="/api/v1", dependencies=_api_dependencies)
 app.include_router(batch_router, prefix="/api/v1", dependencies=_api_dependencies)
 app.include_router(reports_router, prefix="/api/v1", dependencies=_api_dependencies)
+
+
+def get_song_type_controller():
+    return get_container().song_type_controller
+
+
+@app.post(
+    "/api/v1/song-type/classify",
+    response_model=StandardResponse[SongTypeResult],
+    dependencies=_api_dependencies,
+    tags=["Song Type"],
+)
+def classify_song_type(
+    request: SongTypeClassifyRequest,
+    controller=Depends(get_song_type_controller),
+):
+    """Phân loại Song Type (Original / Remake-Remix / Cover / Live) từ metadata."""
+    return controller.classify_single(
+        title=request.title,
+        artist=request.artist,
+        use_public_lookup=request.use_public_lookup,
+        use_gemini=request.use_gemini,
+        bypass_cache=request.bypass_cache,
+    )
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])

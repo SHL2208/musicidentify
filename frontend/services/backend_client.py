@@ -17,8 +17,9 @@ class BackendClient:
     """
 
     def __init__(self, api_key_override: str | None = None, model_override: str | None = None):
-        api_keys = [api_key_override] if api_key_override else None
-        self.container = get_container(api_keys=api_keys, default_model=model_override)
+        self._api_key_override = api_key_override.strip() if api_key_override else None
+        self._model_override = model_override
+        self.container = get_container()
         self.track_controller = self.container.track_controller
         self.batch_controller = self.container.batch_controller
         self.report_controller = self.container.report_controller
@@ -40,12 +41,12 @@ class BackendClient:
         req = TrackDetectRequest(
             query=query,
             track_id=track_id,
-            model_override=model_override,
+            model_override=model_override or self._model_override,
             force_rescan=force_rescan,
             language=language,
             enable_spotify=enable_spotify,
         )
-        resp = self.track_controller.detect_track(req)
+        resp = self.track_controller.detect_track(req, api_key_override=self._api_key_override)
         if not resp.success or resp.data is None:
             raise RuntimeError(resp.error or resp.message)
         return resp.data

@@ -60,6 +60,7 @@ class DetectionService(IDetectionService):
         force_rescan: bool = False,
         language: str = "vi",
         enable_spotify: bool = True,
+        api_key_override: str | None = None,
     ) -> DetectionResult:
         """Thực hiện toàn bộ quy trình nhận diện 1 bài hát từ A đến Z (hỗ trợ Cache thông minh và Force Re-scan)."""
         # 0a. Kiểm tra kết quả trong CSDL trước nếu không yêu cầu quét lại (Force Re-scan)
@@ -954,7 +955,8 @@ class DetectionService(IDetectionService):
             else:
                 spectrogram_for_classifier = plot_future_or_path
 
-        result = self.classifier.classify_track(
+        result = call_with_supported_kwargs(
+            self.classifier.classify_track,
             track_id=track.id,
             track_title=track.track_title or track.raw_query,
             source_url=source_url_val,
@@ -966,6 +968,7 @@ class DetectionService(IDetectionService):
             input_type=track.input_type,
             raw_query=track.raw_query,
             language=language,
+            api_key_override=api_key_override,
         )
         result.track_id = track.id
 
@@ -1723,6 +1726,7 @@ class DetectionService(IDetectionService):
         force_rescan: bool = False,
         language: str = "vi",
         enable_spotify: bool = True,
+        api_key_override: str | None = None,
     ) -> DetectionResult:
         """Phân giải chuỗi query tự do qua IInputResolver và thực hiện nhận diện bài hát."""
         track = call_with_supported_kwargs(
@@ -1736,4 +1740,5 @@ class DetectionService(IDetectionService):
             force_rescan=force_rescan,
             language=language,
             enable_spotify=enable_spotify,
+            api_key_override=api_key_override,
         )

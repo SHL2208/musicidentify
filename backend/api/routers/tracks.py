@@ -5,7 +5,7 @@ from backend.core.container import get_container
 from backend.core.models.entities import DetectionResult, TrackItem
 from backend.core.utils import validate_external_query
 
-from ..schemas.dtos import StandardResponse, TrackDetectRequest
+from ..schemas.dtos import StandardResponse, TrackCorrectionRequest, TrackDetectRequest
 
 router = APIRouter(prefix="/tracks", tags=["Tracks"])
 
@@ -32,6 +32,14 @@ def resolve_track_metadata(query: str, controller=Depends(get_track_controller))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return controller.resolve_track_info(query)
+
+
+@router.post("/correct", response_model=StandardResponse[DetectionResult])
+def correct_track_verdict(
+    request: TrackCorrectionRequest, controller=Depends(get_track_controller)
+):
+    """Đính chính phán quyết AI/Human theo xác nhận của chuyên gia/người dùng."""
+    return controller.correct_track_verdict(request)
 
 
 @router.get("/spotify/search")

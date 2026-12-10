@@ -27,7 +27,7 @@ class MockSpotifyService(ISpotifyService):
                 "artist": artist or "Nghệ Sĩ Gốc",
                 "album": "Album Chính Thức",
                 "release_date": "2024-01-01",
-                "spotify_url": f"https://open.spotify.com/track/mock_id_999",
+                "spotify_url": "https://open.spotify.com/track/mock_id_999",
                 "embed_url": "https://open.spotify.com/embed/track/mock_id_999",
                 "preview_url": "https://p.scdn.co/preview.mp3",
                 "cover_url": "https://i.scdn.co/cover.jpg",

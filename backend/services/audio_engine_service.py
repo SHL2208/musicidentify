@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 import subprocess
@@ -12,6 +13,8 @@ from ..core.config import (
     AUDIO_SAMPLE_DURATION,
     AUDIO_SAMPLE_OFFSET,
     ENABLE_RANGE_STREAM_DOWNLOAD,
+    FFMPEG_PROBE_TIMEOUT_SEC,
+    FFMPEG_SUBPROCESS_TIMEOUT_SEC,
     MULTI_SEGMENT_CHORUS_DURATION_SEC,
     MULTI_SEGMENT_INTRO_DURATION_SEC,
     MULTI_SEGMENT_TOTAL_DURATION_SEC,
@@ -25,17 +28,20 @@ from ..core.config import (
 from ..core.exceptions import AudioProcessingException
 from ..core.interfaces.repositories.storage_repository_interface import IStorageRepository
 from ..core.interfaces.services.audio_engine_interface import IAudioEngine
+from ..core.interfaces.services.resolver_interface import IInputResolver
 from ..core.models.entities import InputType, TrackItem
 from ..core.utils import extract_first_entry as _extract_first_entry
 
+logger = logging.getLogger(__name__)
+
 
 def _safe_log(msg: str) -> None:
-    """In log an toàn tránh UnicodeEncodeError trên môi trường Windows console cp1252."""
+    """Ghi log an toàn qua logging chuẩn (tránh UnicodeEncodeError trên Windows console cp1252)."""
     try:
-        print(msg)
+        logger.info("%s", msg)
     except Exception:
         try:
-            print(msg.encode("ascii", errors="replace").decode("ascii"))
+            logger.info("%s", msg.encode("ascii", errors="replace").decode("ascii"))
         except Exception:
             pass
 
@@ -93,10 +99,16 @@ def clean_music_search_queries(title: str, artist: str = "") -> list[str]:
 class AudioEngineService(IAudioEngine):
     """Hiện thực dịch vụ xử lý và trích xuất âm thanh, tuân thủ interface IAudioEngine."""
 
-    def __init__(self, storage_repo: IStorageRepository, ffmpeg_path: str | None = None):
+    def __init__(
+        self,
+        storage_repo: IStorageRepository,
+        ffmpeg_path: str | None = None,
+        resolver: IInputResolver | None = None,
+    ):
         self.storage_repo = storage_repo
         self.temp_dir = self.storage_repo.get_temp_dir()
         self.ffmpeg_path = ffmpeg_path or get_ffmpeg_binary()
+        self.resolver = resolver
 
     def process_track_audio(self, track: TrackItem) -> tuple[Path, dict[str, Any] | None]:
         """
@@ -138,13 +150,12 @@ class AudioEngineService(IAudioEngine):
                 url_to_download = track.resolved_url or (
                     track.raw_query if track.input_type == InputType.URL else None
                 )
-                if not url_to_download and track.input_type not in (
-                    InputType.LOCAL_FILE,
-                    InputType.URL,
+                if (
+                    not url_to_download
+                    and self.resolver is not None
+                    and track.input_type not in (InputType.LOCAL_FILE, InputType.URL)
                 ):
-                    from ..core.container import get_container
-
-                    res_svc = get_container().resolver
+                    res_svc = self.resolver
                     try:
                         resolved_track = res_svc.resolve_track(
                             track.raw_query, artist=track.artist or ""
@@ -215,17 +226,14 @@ class AudioEngineService(IAudioEngine):
 
                     # Bóc tách tên bài sạch nếu target_t đang là URL
                     search_title = target_t
-                    if (
+                    if self.resolver is not None and (
                         not search_title
                         or search_title.startswith("http")
                         or "youtu" in search_title
                         or "zing" in search_title
                         or "spotify" in search_title
                     ):
-                        from ..core.container import get_container
-
-                        res_svc = get_container().resolver
-                        meta_title, meta_dur = res_svc.get_url_metadata(url_to_download)
+                        meta_title, meta_dur = self.resolver.get_url_metadata(url_to_download)
                         if meta_title and not meta_title.startswith("http"):
                             search_title = meta_title
                             track.track_title = search_title
@@ -240,13 +248,14 @@ class AudioEngineService(IAudioEngine):
                             _safe_log(
                                 f"[AudioEngineService] [FALLBACK] Tải URL gốc thất bại ({url_to_download}: {dl_err}). Đang tìm kiếm và chuyển đổi sang YouTube..."
                             )
-                        from ..core.container import get_container
-
-                        res_svc = get_container().resolver
 
                         # Bước 1.1: Tìm kiếm qua Smart Matcher trên YouTube
-                        yt_url, yt_title, _, is_match, score = res_svc.search_youtube(
-                            search_title or target_t, target_artist=target_a
+                        yt_url, yt_title, _, is_match, score = (
+                            self.resolver.search_youtube(
+                                search_title or target_t, target_artist=target_a
+                            )
+                            if self.resolver is not None
+                            else (None, "", None, False, 0.0)
                         )
                         if yt_url and (is_match or score >= 0.40):
                             try:
@@ -300,15 +309,12 @@ class AudioEngineService(IAudioEngine):
                     # Tự động Fallback sang SoundCloud (hoàn toàn mở, không bị bot block trên Cloud Datacenter)
                     if not raw_audio_path:
                         search_title = track.track_title or ""
-                        if (
+                        if self.resolver is not None and (
                             not search_title
                             or search_title.startswith("http")
                             or "youtu" in search_title
                         ):
-                            from ..core.container import get_container
-
-                            res_svc = get_container().resolver
-                            meta_title, _ = res_svc.get_url_metadata(url_to_download)
+                            meta_title, _ = self.resolver.get_url_metadata(url_to_download)
                             if meta_title and not meta_title.startswith("http"):
                                 search_title = meta_title
 
@@ -336,15 +342,12 @@ class AudioEngineService(IAudioEngine):
                     # Nhánh 3: Nếu SoundCloud cũng không có, thử tìm kiếm Zing MP3
                     if not raw_audio_path:
                         search_title = track.track_title or ""
-                        if (
+                        if self.resolver is not None and (
                             not search_title
                             or search_title.startswith("http")
                             or "youtu" in search_title
                         ):
-                            from ..core.container import get_container
-
-                            res_svc = get_container().resolver
-                            meta_title, _ = res_svc.get_url_metadata(url_to_download)
+                            meta_title, _ = self.resolver.get_url_metadata(url_to_download)
                             if meta_title and not meta_title.startswith("http"):
                                 search_title = meta_title
 
@@ -352,10 +355,11 @@ class AudioEngineService(IAudioEngine):
                             candidate_queries = clean_music_search_queries(search_title, target_a)
                             for q in candidate_queries:
                                 try:
-                                    from ..core.container import get_container
-
-                                    res_svc = get_container().resolver
-                                    zing_meta = res_svc.search_zingmp3(q, target_artist=target_a)
+                                    zing_meta = (
+                                        self.resolver.search_zingmp3(q, target_artist=target_a)
+                                        if self.resolver is not None
+                                        else None
+                                    )
                                     if zing_meta and zing_meta.get("stream_url"):
                                         _safe_log(
                                             f"[AudioEngineService] [FALLBACK] Đang thử tải từ Zing MP3: {q}"
@@ -899,7 +903,12 @@ class AudioEngineService(IAudioEngine):
                     str(output_sample),
                 ]
                 res = subprocess.run(
-                    cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=FFMPEG_SUBPROCESS_TIMEOUT_SEC,
                 )
                 if (
                     res.returncode == 0
@@ -938,7 +947,12 @@ class AudioEngineService(IAudioEngine):
                         str(output_sample),
                     ]
                     res = subprocess.run(
-                        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+                        cmd,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=FFMPEG_SUBPROCESS_TIMEOUT_SEC,
                     )
                     if res.returncode == 0 and output_sample.exists():
                         return output_sample
@@ -976,7 +990,12 @@ class AudioEngineService(IAudioEngine):
                         str(output_sample),
                     ]
                     res = subprocess.run(
-                        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+                        cmd,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=FFMPEG_SUBPROCESS_TIMEOUT_SEC,
                     )
                     if res.returncode == 0 and output_sample.exists():
                         return output_sample
@@ -1033,7 +1052,12 @@ class AudioEngineService(IAudioEngine):
         try:
             cmd = [self.ffmpeg_path, "-i", str(audio_path)]
             res = subprocess.run(
-                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=FFMPEG_PROBE_TIMEOUT_SEC,
             )
             m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", res.stderr)
             if m:
@@ -1069,9 +1093,19 @@ class AudioEngineService(IAudioEngine):
             "2",
             str(output_sample),
         ]
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
-        )
+        try:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=FFMPEG_SUBPROCESS_TIMEOUT_SEC,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AudioProcessingException(
+                f"FFmpeg slicing timed out after {FFMPEG_SUBPROCESS_TIMEOUT_SEC:.0f}s"
+            ) from exc
         if result.returncode != 0:
             raise AudioProcessingException(f"FFmpeg slicing failed: {result.stderr}")
 

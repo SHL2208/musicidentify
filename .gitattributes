@@ -1,0 +1,13 @@
+# Chuẩn hóa kết thúc dòng (LF) để tránh diff giả CRLF/LF giữa Windows và Linux/Docker
+* text=auto eol=lf
+
+# Giữ nguyên CRLF cho Windows batch scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Tệp nhị phân
+*.xlsx binary
+*.png binary
+*.jpg binary
+*.wav binary
+*.mp3 binary

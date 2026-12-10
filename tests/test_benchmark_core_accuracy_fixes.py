@@ -10,9 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from backend.core.models.entities import AcousticMetrics, InputType, TrackItem, VerdictType
+from backend.core.models.entities import InputType, TrackItem, VerdictType
 from backend.services.audio_engine_service import AudioEngineService
-from backend.services.detection_service import DetectionService
 from backend.services.signal_analyzer_service import SignalAnalyzerService
 from backend.services.work_type_resolver import (
     WorkType,

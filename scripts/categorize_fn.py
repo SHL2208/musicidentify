@@ -1,5 +1,6 @@
-import pandas as pd
 import json
+
+import pandas as pd
 
 f2 = 'data/outputs/benchmark_audit_20261115_162516.xlsx'
 df2 = pd.read_excel(f2, sheet_name='Audit Details')
@@ -8,7 +9,7 @@ df2 = pd.read_excel(f2, sheet_name='Audit Details')
 fn2 = df2[df2['classification_type'].str.contains('FN', na=False)]
 print(f"Total FN in 2026-11-15: {len(fn2)}")
 
-with open('data/catalogs/catalog_snapshot.json', 'r', encoding='utf-8') as f:
+with open('data/catalogs/catalog_snapshot.json', encoding='utf-8') as f:
     cat = json.load(f)
 
 ai_artists = cat.get('ai_artists', [])
@@ -22,7 +23,7 @@ categories = {
     'other': []
 }
 
-for idx, row in fn2.iterrows():
+for _idx, row in fn2.iterrows():
     q = str(row['query'])
     artist = str(row['artist'])
     title = str(row['song_title'])
@@ -40,13 +41,13 @@ for idx, row in fn2.iterrows():
     else:
         categories['gemini_hallucination_or_acoustic'].append((q, artist, reasons[:120]))
 
-print(f"\nBreakdown of 56 FN cases in 2026-11-15:")
+print("\nBreakdown of 56 FN cases in 2026-11-15:")
 print(f"1. AI Artist is in Catalog (but was NOT overridden or audio evidence threshold failed): {len(categories['ai_artist_in_catalog'])}")
 print(f"2. Spotify Pre-AI Early Exit (wrong release date / false match to pre-2022 human track): {len(categories['spotify_early_exit'])}")
 print(f"3. General Acoustic / Gemini Miss (Not in catalog, missed by both): {len(categories['gemini_hallucination_or_acoustic'])}")
 
 print("\n--- Details of AI Artist in Catalog missed ---")
-for q, a, r in categories['ai_artist_in_catalog'][:15]:
+for q, a, _r in categories['ai_artist_in_catalog'][:15]:
     print(f"- {q} (Artist: {a})")
 
 print("\n--- Details of Spotify Early Exit missed ---")

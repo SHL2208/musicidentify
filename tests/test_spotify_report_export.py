@@ -8,7 +8,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock
 
-from backend.core.models.entities import DetectionResult, VerdictType, WorkType
+from backend.core.models.entities import DetectionResult, VerdictType
 from backend.services.batch_job_manager import format_detection_row
 from backend.services.report_service import ReportService
 

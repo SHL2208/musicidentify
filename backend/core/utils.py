@@ -8,11 +8,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import ipaddress
 import os
 import re
+import socket
 import unicodedata
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -169,6 +172,17 @@ _BLOCKED_SSRF_HOSTS = {"localhost", "host.docker.internal", "metadata.google.int
 _WINDOWS_PATH_RE = re.compile(r"^[a-zA-Z]:[\\/]|^\\\\")
 
 
+def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
 def validate_external_query(query: str) -> str:
     """Kiểm tra truy vấn đầu vào từ REST API công khai nhằm chặn SSRF và đọc tệp cục bộ (LFI).
 
@@ -193,14 +207,30 @@ def validate_external_query(query: str) -> str:
         try:
             ip = ipaddress.ip_address(host)
         except ValueError:
+            dns_check_enabled = os.getenv("SSRF_DNS_CHECK_ENABLED", "true").strip().lower() not in (
+                "false",
+                "0",
+                "no",
+            )
+            if dns_check_enabled:
+                try:
+                    addr_infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+                except socket.gaierror as exc:
+                    raise ValueError(
+                        "Không thể phân giải tên miền đích (SSRF protection)."
+                    ) from exc
+                for addr_info in addr_infos:
+                    raw_ip = addr_info[4][0]
+                    try:
+                        resolved_ip = ipaddress.ip_address(raw_ip)
+                    except ValueError:
+                        continue
+                    if _is_blocked_ip(resolved_ip):
+                        raise ValueError(
+                            "Không cho phép truy cập địa chỉ máy chủ nội bộ qua phân giải tên miền (SSRF protection)."
+                        ) from None
             return cleaned
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_reserved
-            or ip.is_multicast
-        ):
+        if _is_blocked_ip(ip):
             raise ValueError("Không cho phép truy cập dải IP nội bộ (SSRF protection).")
         return cleaned
 
@@ -214,3 +244,55 @@ def validate_external_query(query: str) -> str:
         )
 
     return cleaned
+
+
+def generate_deterministic_track_id(
+    query: str, input_type: Any, resolved_url: str | None = None
+) -> str:
+    """Tạo ID định danh cố định (Deterministic Track ID) cho bài hát để chống trùng lặp."""
+    target = (resolved_url or query or "").strip()
+
+    # 1. YouTube: trích xuất video ID chuẩn (11 ký tự)
+    if "youtube.com" in target or "youtu.be" in target:
+        yt_match = re.search(r"(?:v=|\/|youtu\.be\/)([0-9A-Za-z_-]{11})", target)
+        if yt_match:
+            return f"yt_{yt_match.group(1)}"
+
+    # 2. Zing MP3: trích xuất song ID (ví dụ ZW... hoặc tương tự)
+    if "zingmp3.vn" in target:
+        zing_match = re.search(r"(?:bai-hat\/[^\/]+\/|song\/)([A-Z0-9]{8,12})", target)
+        if zing_match:
+            return f"zing_{zing_match.group(1)}"
+
+    # 3. SoundCloud: lấy slug hoặc hash URL
+    if "soundcloud.com" in target:
+        slug = target.split("soundcloud.com/")[-1].split("?")[0].strip("/").replace("/", "_")
+        if slug:
+            clean_slug = re.sub(r"[^a-zA-Z0-9_-]", "", slug)[:24]
+            return f"sc_{clean_slug}"
+
+    # 4. Local file: Tính MD5 của file nếu file tồn tại
+    input_type_val = getattr(input_type, "value", str(input_type))
+    if input_type_val == "LOCAL_FILE" or (
+        not target.startswith("http") and Path(target).exists()
+    ):
+        p = Path(target)
+        if p.exists() and p.is_file():
+            try:
+                hasher = hashlib.md5()
+                with open(p, "rb") as f:
+                    chunk = f.read(524288)
+                    hasher.update(chunk)
+                    if p.stat().st_size > 524288:
+                        f.seek(-min(524288, p.stat().st_size), os.SEEK_END)
+                        hasher.update(f.read(524288))
+                return f"file_{hasher.hexdigest()[:12]}"
+            except Exception:
+                pass
+        clean_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", p.stem)[:20]
+        return f"file_{clean_stem}"
+
+    # 5. Query văn bản hoặc URL khác: Chuẩn hóa và băm MD5
+    norm_text = re.sub(r"\s+", " ", target.lower().strip())
+    h = hashlib.md5(norm_text.encode()).hexdigest()[:12]
+    return f"trk_{h}"

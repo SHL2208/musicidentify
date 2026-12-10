@@ -1,5 +1,6 @@
 import logging
 import re
+import threading
 import uuid
 from collections import OrderedDict
 from pathlib import Path
@@ -48,17 +49,19 @@ class DatabaseTrackRepository(ITrackRepository):
     _MAX_CACHE_SIZE = 1000
 
     def __init__(self):
+        self._cache_lock = threading.RLock()
         self._in_memory_cache_tracks: OrderedDict[str, TrackItem] = OrderedDict()
         self._in_memory_cache_results: OrderedDict[str, DetectionResult] = OrderedDict()
         self._storage_service = SupabaseStorageService()
 
     def _cache_put(self, cache: OrderedDict[str, Any], key: str, value: Any) -> None:
-        """Lưu mục vào LRU cache có giới hạn dung lượng để chống rò rỉ bộ nhớ."""
-        if key in cache:
-            cache.move_to_end(key)
-        cache[key] = value
-        while len(cache) > self._MAX_CACHE_SIZE:
-            cache.popitem(last=False)
+        """Lưu mục vào LRU cache có giới hạn dung lượng (thread-safe) để chống rò rỉ bộ nhớ."""
+        with self._cache_lock:
+            if key in cache:
+                cache.move_to_end(key)
+            cache[key] = value
+            while len(cache) > self._MAX_CACHE_SIZE:
+                cache.popitem(last=False)
 
     def save_track(self, track: TrackItem) -> TrackItem:
         """Lưu hoặc cập nhật bài hát vào CSDL Supabase."""
@@ -182,8 +185,9 @@ class DatabaseTrackRepository(ITrackRepository):
 
     def get_track(self, track_id: str) -> TrackItem | None:
         """Lấy bài hát theo ID từ CSDL hoặc Cache."""
-        if track_id in self._in_memory_cache_tracks:
-            return self._in_memory_cache_tracks[track_id]
+        with self._cache_lock:
+            if track_id in self._in_memory_cache_tracks:
+                return self._in_memory_cache_tracks[track_id]
 
         try:
             with get_db_session() as session:
@@ -461,8 +465,9 @@ class DatabaseTrackRepository(ITrackRepository):
 
     def get_result(self, track_id: str) -> DetectionResult | None:
         """Lấy kết quả thẩm định theo track_id."""
-        if track_id in self._in_memory_cache_results:
-            return self._in_memory_cache_results[track_id]
+        with self._cache_lock:
+            if track_id in self._in_memory_cache_results:
+                return self._in_memory_cache_results[track_id]
 
         try:
             with get_db_session() as session:
@@ -497,7 +502,8 @@ class DatabaseTrackRepository(ITrackRepository):
         except Exception as e:
             logger.warning(f"Lỗi khi lấy danh sách kết quả từ CSDL: {e}")
 
-        return list(self._in_memory_cache_results.values())
+        with self._cache_lock:
+            return list(self._in_memory_cache_results.values())
 
     def find_result_by_query_or_url(
         self, query: str, resolved_url: str | None = None, track_id: str | None = None
@@ -510,10 +516,12 @@ class DatabaseTrackRepository(ITrackRepository):
             return None
 
         # 0. Nếu có track_id, kiểm tra cache bộ nhớ trước
-        if clean_id and clean_id in self._in_memory_cache_results:
-            cached = self._in_memory_cache_results[clean_id]
-            cached.is_cached = True
-            return cached
+        if clean_id:
+            with self._cache_lock:
+                cached = self._in_memory_cache_results.get(clean_id)
+            if cached is not None:
+                cached.is_cached = True
+                return cached
 
         # Trích xuất YouTube Video ID nếu có
         yt_id = None
@@ -524,8 +532,10 @@ class DatabaseTrackRepository(ITrackRepository):
                     yt_id = m.group(1)
                     break
 
-        # 1. Kiểm tra cache bộ nhớ phiên làm việc trước
-        for t_id, track in self._in_memory_cache_tracks.items():
+        # 1. Kiểm tra cache bộ nhớ phiên làm việc trước (snapshot an toàn dưới lock)
+        with self._cache_lock:
+            cached_tracks_snapshot = list(self._in_memory_cache_tracks.items())
+        for t_id, track in cached_tracks_snapshot:
             t_query = (track.raw_query or "").strip().lower()
             t_url = (track.resolved_url or "").strip().lower()
             t_title = (track.track_title or "").strip().lower()
@@ -538,7 +548,8 @@ class DatabaseTrackRepository(ITrackRepository):
                 or (u_lower and (u_lower == t_url or u_lower == t_query))
                 or (q_lower and (q_lower == t_query or q_lower == t_url or q_lower == t_title))
             ):
-                cached = self._in_memory_cache_results.get(t_id)
+                with self._cache_lock:
+                    cached = self._in_memory_cache_results.get(t_id)
                 if cached:
                     cached.is_cached = True
                     return cached
@@ -648,8 +659,9 @@ class DatabaseTrackRepository(ITrackRepository):
 
     def clear(self) -> None:
         """Xóa cache bộ nhớ phiên làm việc."""
-        self._in_memory_cache_tracks.clear()
-        self._in_memory_cache_results.clear()
+        with self._cache_lock:
+            self._in_memory_cache_tracks.clear()
+            self._in_memory_cache_results.clear()
 
     # --- CÁC HÀM TIỆN ÍCH DÀNH CHO CATALOG & BENCHMARK ---
 

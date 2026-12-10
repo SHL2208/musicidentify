@@ -1,0 +1,47 @@
+name: CI - Lint & Fast Unit Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system audio libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.11
+        run: uv python install 3.11
+
+      - name: Install project dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Run Ruff lint across entire repository
+        run: uvx ruff check .
+
+      - name: Run fast unit & regression test suites
+        run: |
+          uv run python -m unittest \
+            tests/test_p0_critical_fixes.py \
+            tests/test_base_batch_job_manager.py \
+            tests/test_spotify_batch_job_manager.py \
+            tests/test_song_type_batch_job_manager.py \
+            tests/test_security_hardening.py \
+            tests/test_api_async_and_parity.py \
+            tests/test_architecture_boundaries.py \
+            tests/test_layered_architecture.py \
+            tests/test_review_perf_and_security_fixes.py \
+            -v

@@ -13,7 +13,7 @@ print(f"Total FP in 2026-11-14: {len(fp1)}")
 print(f"Total FP in 2026-11-15: {len(fp2)}")
 
 print("\n--- FP in 2026-11-15 (Vu oan nhạc người) ---")
-for idx, r in fp2.iterrows():
+for _idx, r in fp2.iterrows():
     print(f"Track: {r['query']} | Pred: {r['prediction']} | ModelVerdict: {r['ai_model_verdict']} | Consensus: {r['consensus_verdict']}")
     print(f"   Reason: {str(r['reasons'])[:150]}...")
     print(f"   URL: {r['source_url']}")

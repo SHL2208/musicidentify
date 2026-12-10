@@ -11,18 +11,20 @@ from __future__ import annotations
 import logging
 import threading
 import time
-import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
 from ..core.config import SONG_TYPE_BATCH_WORKERS
 from ..core.models.song_type import SongTypeRequestItem, SongTypeResult
+from .base_batch_job_manager import (
+    DEFAULT_JOB_TTL_SECONDS,
+    BaseBackgroundJob,
+    BaseBackgroundJobManager,
+)
 from .song_type_service import SongTypeService
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_JOB_TTL_SECONDS = 3600.0
 
 
 class SongTypeJobStatus(str, Enum):
@@ -54,7 +56,7 @@ class SongTypeBatchJobSnapshot:
     stop_requested: bool
 
 
-class SongTypeBatchJob:
+class SongTypeBatchJob(BaseBackgroundJob):
     """Thực thể đại diện cho một tác vụ phân loại Song Type hàng loạt độc lập."""
 
     def __init__(
@@ -66,8 +68,8 @@ class SongTypeBatchJob:
         use_gemini: bool = True,
         max_workers: int = SONG_TYPE_BATCH_WORKERS,
     ):
-        self.job_id = job_id
         self.items = list(items)
+        super().__init__(job_id=job_id, total_tracks=len(self.items))
         self.original_df = original_df
         self.use_public_lookup = bool(use_public_lookup)
         self.use_gemini = bool(use_gemini)
@@ -75,42 +77,22 @@ class SongTypeBatchJob:
 
         self.status: SongTypeJobStatus = SongTypeJobStatus.QUEUED
         self.phase: str = "QUEUED"
-        self.total_tracks: int = len(self.items)
-        self.completed_tracks: int = 0
-        self.current_query: str = ""
-        self.counts_by_type: dict[str, int] = field(default_factory=dict)  # type: ignore[assignment]
-        self.counts_by_type = {"ORIGINAL": 0, "REMIX": 0, "COVER": 0, "LIVE": 0, "UNCERTAIN": 0}
+        self.counts_by_type: dict[str, int] = {
+            "ORIGINAL": 0,
+            "REMIX": 0,
+            "COVER": 0,
+            "LIVE": 0,
+            "UNCERTAIN": 0,
+        }
         self.needs_review_count: int = 0
-
-        self.submitted_at: float = time.time()
-        self.start_time: float | None = None
-        self.finish_time: float | None = None
         self.results: list[SongTypeResult] = []
         self.evaluation: dict[str, Any] | None = None
-        self.error_message: str | None = None
-        self.stop_requested: bool = False
-        self.lock = threading.Lock()
 
     def build_snapshot(self) -> SongTypeBatchJobSnapshot:
         with self.lock:
-            now = time.time()
-            if self.start_time is None:
-                elapsed = 0.0
-            elif self.finish_time is not None:
-                elapsed = max(0.0, self.finish_time - self.start_time)
-            else:
-                elapsed = max(0.0, now - self.start_time)
-
-            remaining = max(0, self.total_tracks - self.completed_tracks)
-            if (
-                self.completed_tracks > 0
-                and elapsed > 0
-                and self.status == SongTypeJobStatus.RUNNING
-            ):
-                eta = (elapsed / self.completed_tracks) * remaining
-            else:
-                eta = 0.0
-
+            elapsed, eta = self._compute_timing(
+                is_running=self.status == SongTypeJobStatus.RUNNING
+            )
             return SongTypeBatchJobSnapshot(
                 job_id=self.job_id,
                 status=self.status,
@@ -120,8 +102,8 @@ class SongTypeBatchJob:
                 current_query=self.current_query,
                 counts_by_type=dict(self.counts_by_type),
                 needs_review_count=self.needs_review_count,
-                elapsed_sec=round(elapsed, 2),
-                eta_sec=round(eta, 2),
+                elapsed_sec=elapsed,
+                eta_sec=eta,
                 results=list(self.results),
                 evaluation=self.evaluation,
                 original_df=self.original_df,
@@ -130,41 +112,28 @@ class SongTypeBatchJob:
             )
 
 
-class SongTypeBatchJobManager:
+class SongTypeBatchJobManager(
+    BaseBackgroundJobManager[SongTypeBatchJob, SongTypeBatchJobSnapshot]
+):
     """Quản lý các tác vụ phân loại Song Type chạy nền độc lập theo job_id."""
+
+    _TERMINAL_STATUSES = (
+        SongTypeJobStatus.COMPLETED,
+        SongTypeJobStatus.STOPPED,
+        SongTypeJobStatus.FAILED,
+    )
+    _STOPPABLE_STATUSES = (SongTypeJobStatus.QUEUED, SongTypeJobStatus.RUNNING)
 
     def __init__(
         self,
         song_type_service: SongTypeService,
         job_ttl_seconds: float = DEFAULT_JOB_TTL_SECONDS,
     ):
+        super().__init__(job_ttl_seconds=job_ttl_seconds)
         self.song_type_service = song_type_service
-        self.job_ttl_seconds = float(job_ttl_seconds)
-        self._jobs: dict[str, SongTypeBatchJob] = {}
-        self._registry_lock = threading.Lock()
 
     def update_service(self, song_type_service: SongTypeService) -> None:
         self.song_type_service = song_type_service
-
-    def cleanup_expired_jobs(self, now: float | None = None) -> int:
-        current = now if now is not None else time.time()
-        removed = 0
-        with self._registry_lock:
-            expired_ids: list[str] = []
-            for jid, job in self._jobs.items():
-                with job.lock:
-                    is_terminal = job.status in (
-                        SongTypeJobStatus.COMPLETED,
-                        SongTypeJobStatus.STOPPED,
-                        SongTypeJobStatus.FAILED,
-                    )
-                    ref_time = job.finish_time or job.submitted_at
-                    if is_terminal and (current - ref_time) >= self.job_ttl_seconds:
-                        expired_ids.append(jid)
-            for jid in expired_ids:
-                del self._jobs[jid]
-                removed += 1
-        return removed
 
     def submit_job(
         self,
@@ -174,27 +143,17 @@ class SongTypeBatchJobManager:
         use_gemini: bool = True,
         max_workers: int = SONG_TYPE_BATCH_WORKERS,
     ) -> str:
-        self.cleanup_expired_jobs()
-        job_id = uuid.uuid4().hex[:12]
         job = SongTypeBatchJob(
-            job_id=job_id,
+            job_id=self._new_job_id(),
             items=items,
             original_df=original_df,
             use_public_lookup=use_public_lookup,
             use_gemini=use_gemini,
             max_workers=max_workers,
         )
-        with self._registry_lock:
-            self._jobs[job_id] = job
-
-        worker = threading.Thread(
-            target=self._run_job,
-            args=(job,),
-            name=f"song-type-batch-{job_id}",
-            daemon=True,
+        return self._register_and_start_job(
+            job, target=self._run_job, thread_prefix="song-type-batch"
         )
-        worker.start()
-        return job_id
 
     def _run_job(self, job: SongTypeBatchJob) -> None:
         with job.lock:
@@ -256,28 +215,6 @@ class SongTypeBatchJobManager:
                 job.error_message = str(exc)
                 job.finish_time = time.time()
                 job.status = SongTypeJobStatus.FAILED
-
-    def get_snapshot(self, job_id: str | None) -> SongTypeBatchJobSnapshot | None:
-        if not job_id:
-            return None
-        with self._registry_lock:
-            job = self._jobs.get(job_id)
-        if not job:
-            return None
-        return job.build_snapshot()
-
-    def stop_job(self, job_id: str | None) -> bool:
-        if not job_id:
-            return False
-        with self._registry_lock:
-            job = self._jobs.get(job_id)
-        if not job:
-            return False
-        with job.lock:
-            if job.status in (SongTypeJobStatus.QUEUED, SongTypeJobStatus.RUNNING):
-                job.stop_requested = True
-                return True
-        return False
 
 
 _song_type_batch_manager_instance: SongTypeBatchJobManager | None = None

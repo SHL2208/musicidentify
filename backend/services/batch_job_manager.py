@@ -381,6 +381,29 @@ class BatchJobManager:
         with self._lock:
             return [job.get_snapshot() for job in self._queue]
 
+    def get_job_snapshot(self, job_id: str) -> BatchJobSnapshot | None:
+        """Tra cứu snapshot của một job cụ thể theo job_id (đang chạy, đã xong hoặc trong hàng đợi)."""
+        with self._lock:
+            if self._active_job and self._active_job.job_id == job_id:
+                return self._active_job.get_snapshot()
+            if self._last_completed_job and self._last_completed_job.job_id == job_id:
+                return self._last_completed_job.get_snapshot()
+            for job in self._queue:
+                if job.job_id == job_id:
+                    return job.get_snapshot()
+            return None
+
+    def stop_job(self, job_id: str) -> bool:
+        """Dừng an toàn một job đang chạy hoặc hủy job đang chờ theo job_id."""
+        with self._lock:
+            if (
+                self._active_job
+                and self._active_job.job_id == job_id
+                and self._active_job.status == JobStatus.RUNNING
+            ):
+                return self.request_stop()
+            return self.cancel_queued_job(job_id)
+
     def cancel_queued_job(self, job_id: str) -> bool:
         """Hủy một job đang nằm trong hàng đợi chờ xử lý."""
         with self._lock:

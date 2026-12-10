@@ -18,6 +18,7 @@ from ..core.config import (
     ATTACH_SPECTROGRAM_TO_LLM,
     DEFAULT_GEMINI_MODEL,
     ENABLE_CASCADED_EVALUATION,
+    FFMPEG_SUBPROCESS_TIMEOUT_SEC,
     GEMINI_API_KEYS,
     GEMINI_FALLBACK_MODELS,
     get_ffmpeg_binary,
@@ -346,16 +347,17 @@ class GeminiClassifierService(IAIClassifier):
             resolved = [chosen_model] + [m for m in chain if m != chosen_model]
         return resolved or ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"]
 
-    def _get_client(self, key: str):
+    def _get_client(self, key: str, *, cache: bool = True):
         if not key:
             return None
-        if key in self._clients:
+        if cache and key in self._clients:
             return self._clients[key]
         try:
             from google import genai
 
             client = genai.Client(api_key=key)
-            self._clients[key] = client
+            if cache:
+                self._clients[key] = client
             return client
         except Exception as e:  # noqa: BLE001
             print(f"[GeminiClassifierService] Lỗi khởi tạo GenAI Client: {e}")
@@ -645,6 +647,7 @@ Phản hồi nghiêm ngặt theo đúng cấu trúc JSON đã định nghĩa."""
         input_type: InputType | None = None,
         raw_query: str | None = None,
         language: str = "vi",
+        api_key_override: str | None = None,
     ) -> DetectionResult:
         candidate_models = self._resolve_model_chain(model_override)
         primary_model = candidate_models[0] if candidate_models else ""
@@ -661,18 +664,23 @@ Phản hồi nghiêm ngặt theo đúng cấu trúc JSON đã định nghĩa."""
         )
         chosen_schema = GeminiResponseSchemaEn if is_en else GeminiResponseSchemaVi
 
-        candidate_keys = [k.strip() for k in self.api_keys if k and k.strip()]
-        if not candidate_keys and self.api_key and self.api_key.strip():
-            candidate_keys = [self.api_key.strip()]
+        override_key = api_key_override.strip() if api_key_override else ""
+        using_override_key = bool(override_key)
+        if using_override_key:
+            candidate_keys = [override_key]
+        else:
+            candidate_keys = [k.strip() for k in self.api_keys if k and k.strip()]
+            if not candidate_keys and self.api_key and self.api_key.strip():
+                candidate_keys = [self.api_key.strip()]
 
-        if not candidate_keys:
-            from ..core.config import get_configured_gemini_api_keys
+            if not candidate_keys:
+                from ..core.config import get_configured_gemini_api_keys
 
-            dynamic_keys = get_configured_gemini_api_keys()
-            if dynamic_keys:
-                candidate_keys = dynamic_keys
-                self.api_keys = dynamic_keys
-                self.api_key = dynamic_keys[0]
+                dynamic_keys = get_configured_gemini_api_keys()
+                if dynamic_keys:
+                    candidate_keys = dynamic_keys
+                    self.api_keys = dynamic_keys
+                    self.api_key = dynamic_keys[0]
 
         if not candidate_keys:
             raise ClassificationException(
@@ -725,13 +733,25 @@ Phản hồi nghiêm ngặt theo đúng cấu trúc JSON đã định nghĩa."""
                             str(mp3_p),
                         ]
                         res = subprocess.run(
-                            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+                            cmd,
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=FFMPEG_SUBPROCESS_TIMEOUT_SEC,
                         )
                         if res.returncode == 0 and mp3_p.exists():
                             compressed_audio = mp3_p
                             upload_target = mp3_p
+                    except subprocess.TimeoutExpired:
+                        logger.warning(
+                            "[GeminiClassifierService] FFmpeg nén MP3 quá thời gian (%.1fs), dùng WAV gốc.",
+                            FFMPEG_SUBPROCESS_TIMEOUT_SEC,
+                        )
+                        mp3_p.unlink(missing_ok=True)
                     except Exception as comp_err:  # noqa: BLE001
                         print(f"[GeminiClassifierService] Không thể nén MP3: {comp_err}")
+                        mp3_p.unlink(missing_ok=True)
                 else:
                     upload_target = raw_p
 
@@ -773,7 +793,9 @@ Phản hồi nghiêm ngặt theo đúng cấu trúc JSON đã định nghĩa."""
 
         # Failover 2 tầng: Mô hình (Gemini 3.8 Flash -> 3.7 Flash -> 3.6 Flash) x Khóa API (Bắt đầu từ Active Key)
         for model_idx, model in enumerate(candidate_models, 1):
-            if model_idx == 1:
+            if using_override_key:
+                start_k = 1
+            elif model_idx == 1:
                 with GeminiClassifierService._key_lock:
                     start_k = GeminiClassifierService._active_key_index or 1
             else:
@@ -784,15 +806,16 @@ Phản hồi nghiêm ngặt theo đúng cấu trúc JSON đã định nghĩa."""
 
             for key_idx in ordered_key_indices:
                 now = time.time()
-                # Kiểm tra Cooldown nếu key từng dính lỗi 429
-                with GeminiClassifierService._key_lock:
-                    cd_until = GeminiClassifierService._key_cooldowns.get((model, key_idx), 0.0)
-                    if now < cd_until and n_keys > 1:
-                        # Bỏ qua key này vì đang trong thời gian 60s cooldown và còn key khác khả dụng
-                        continue
+                # Kiểm tra Cooldown nếu key từng dính lỗi 429 (bỏ qua với override key cá nhân)
+                if not using_override_key:
+                    with GeminiClassifierService._key_lock:
+                        cd_until = GeminiClassifierService._key_cooldowns.get((model, key_idx), 0.0)
+                        if now < cd_until and n_keys > 1:
+                            # Bỏ qua key này vì đang trong thời gian 60s cooldown và còn key khác khả dụng
+                            continue
 
                 current_key = candidate_keys[key_idx - 1]
-                client = self._get_client(current_key)
+                client = self._get_client(current_key, cache=not using_override_key)
                 if not client:
                     continue
 
@@ -802,9 +825,10 @@ Phản hồi nghiêm ngặt theo đúng cấu trúc JSON đã định nghĩa."""
                             model=model, contents=contents, config=config
                         )
 
-                        # Thành công: Cập nhật sticky key index
-                        with GeminiClassifierService._key_lock:
-                            GeminiClassifierService._active_key_index = key_idx
+                        # Thành công: Cập nhật sticky key index (không ghi đè với override key cá nhân)
+                        if not using_override_key:
+                            with GeminiClassifierService._key_lock:
+                                GeminiClassifierService._active_key_index = key_idx
 
                         if key_idx != start_k or model_idx > 1:
                             try:
@@ -932,7 +956,10 @@ Phản hồi nghiêm ngặt theo đúng cấu trúc JSON đã định nghĩa."""
                             continue
 
                         # Xử lý lỗi 429 Rate Limit / Resource Exhausted
-                        if "429" in err_str or "resource_exhausted" in err_str.lower():
+                        if (
+                            not using_override_key
+                            and ("429" in err_str or "resource_exhausted" in err_str.lower())
+                        ):
                             with GeminiClassifierService._key_lock:
                                 GeminiClassifierService._key_cooldowns[(model, key_idx)] = (
                                     time.time() + 60.0

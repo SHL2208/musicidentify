@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import MagicMock
+
 from backend.core.models.entities import (
     AcousticMetrics,
     DetectionResult,
@@ -9,7 +11,6 @@ from backend.core.models.entities import (
 )
 from backend.services.detection_service import DetectionService
 from backend.services.work_type_resolver import resolve_work_type_from_metadata
-from unittest.mock import MagicMock
 
 
 class TestCoverAndSafeguardOverhaul(unittest.TestCase):

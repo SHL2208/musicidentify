@@ -76,7 +76,6 @@ from ..core.interfaces.services.fakeprint_detector_interface import IFakeprintDe
 from ..core.interfaces.services.signal_analyzer_interface import ISignalAnalyzer
 from ..core.models.entities import AcousticMetrics, VerdictType
 from ..core.utils import normalize_vietnamese_text
-from ..repositories.database_catalog_repository import DatabaseCatalogRepository
 
 matplotlib.use("Agg")
 
@@ -91,9 +90,11 @@ _default_catalog_repo: ICatalogRepository | None = None
 
 
 def _get_catalog_repo() -> ICatalogRepository:
-    """Khởi tạo và trả về singleton Catalog Repository."""
+    """Khởi tạo và trả về singleton Catalog Repository (lazy fallback khi gọi ngoài DI container)."""
     global _default_catalog_repo
     if _default_catalog_repo is None:
+        from ..repositories.database_catalog_repository import DatabaseCatalogRepository
+
         _default_catalog_repo = DatabaseCatalogRepository()
     return _default_catalog_repo
 
@@ -140,7 +141,13 @@ class SignalAnalyzerService(ISignalAnalyzer):
     ):
         self.fakeprint_detector = fakeprint_detector
         self.storage_repo = storage_repo
-        self.catalog_repo = catalog_repo or _get_catalog_repo()
+        if catalog_repo is not None:
+            global _default_catalog_repo
+            if _default_catalog_repo is None:
+                _default_catalog_repo = catalog_repo
+            self.catalog_repo = catalog_repo
+        else:
+            self.catalog_repo = _get_catalog_repo()
         self.temp_dir = self.storage_repo.get_temp_dir()
 
     def check_heuristics(self, metadata: dict[str, Any] | None = None) -> dict[str, Any] | None:

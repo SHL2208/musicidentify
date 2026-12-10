@@ -17,9 +17,6 @@ from ..services.batch_service import BatchService
 from ..services.detection_service import DetectionService
 from ..services.fakeprint_detector_service import FakeprintDetectorService
 from ..services.gemini_classifier_service import GeminiClassifierService
-
-# from ..services.local_llm_classifier_service import LocalLLMClassifierService
-# from ..services.routing_classifier_service import RoutingClassifierService
 from ..services.report_service import ReportService
 from ..services.resolver_service import InputResolverService
 from ..services.signal_analyzer_service import SignalAnalyzerService
@@ -36,13 +33,8 @@ from .config import (
     DEFAULT_GEMINI_MODEL,
     GEMINI_API_KEYS,
     GEMINI_FALLBACK_MODELS,
-    # LOCAL_DEFAULT_MODEL,
-    # LOCAL_FALLBACK_MODELS,
-    # LOCAL_MODEL_API_KEY,
-    # LOCAL_MODEL_BASE_URL,
     OUTPUT_DIR,
     TEMP_DIR,
-    # USE_LOCAL_MODEL,
     get_ffmpeg_binary,
 )
 from .database import is_database_available
@@ -93,8 +85,12 @@ class AppContainer:
             self.track_repository: ITrackRepository = InMemoryTrackRepository()
 
         # 2. LAYER 2: SERVICES (Tất cả được gán kiểu là Interface)
+        self.spotify_service: ISpotifyService = SpotifyService()
+        self.resolver: IInputResolver = InputResolverService(spotify_service=self.spotify_service)
         self.audio_engine: IAudioEngine = AudioEngineService(
-            storage_repo=self.storage_repository, ffmpeg_path=get_ffmpeg_binary()
+            storage_repo=self.storage_repository,
+            ffmpeg_path=get_ffmpeg_binary(),
+            resolver=self.resolver,
         )
         self.fakeprint_detector: IFakeprintDetector = FakeprintDetectorService()
         self.signal_analyzer: ISignalAnalyzer = SignalAnalyzerService(
@@ -105,31 +101,11 @@ class AppContainer:
         if custom_classifier:
             self.classifier: IAIClassifier = custom_classifier
         else:
-            cloud_classifier = GeminiClassifierService(
+            self.classifier: IAIClassifier = GeminiClassifierService(
                 api_keys=api_keys or GEMINI_API_KEYS,
                 model_name=default_model or DEFAULT_GEMINI_MODEL,
                 fallback_models=fallback_models or GEMINI_FALLBACK_MODELS,
             )
-            # local_classifier = None
-            # if LOCAL_MODEL_BASE_URL and (LOCAL_MODEL_API_KEY or USE_LOCAL_MODEL):
-            #     local_classifier = LocalLLMClassifierService(
-            #         base_url=LOCAL_MODEL_BASE_URL,
-            #         api_key=LOCAL_MODEL_API_KEY,
-            #         model_name=default_model if (default_model and "/" in default_model) else LOCAL_DEFAULT_MODEL,
-            #         fallback_models=LOCAL_FALLBACK_MODELS,
-            #     )
-            #
-            # if local_classifier:
-            #     self.classifier: IAIClassifier = RoutingClassifierService(
-            #         local_classifier=local_classifier,
-            #         cloud_classifier=cloud_classifier,
-            #         use_local_default=USE_LOCAL_MODEL,
-            #     )
-            # else:
-            #     self.classifier: IAIClassifier = cloud_classifier
-            self.classifier: IAIClassifier = cloud_classifier
-        self.spotify_service: ISpotifyService = SpotifyService()
-        self.resolver: IInputResolver = InputResolverService(spotify_service=self.spotify_service)
         self.report_service: IReportService = ReportService(report_repo=self.report_repository)
         self.detection_service: IDetectionService = DetectionService(
             audio_engine=self.audio_engine,
@@ -218,21 +194,25 @@ def get_container(
         tuple(fallback_models) if fallback_models else (),
     )
     with _container_lock:
-        needs_rebuild = (
-            _container_instance is None
-            or force_new
-            or custom_classifier is not None
-            or (
-                any((api_keys, default_model, fallback_models))
-                and req_signature != _container_signature
-            )
-        )
-        if needs_rebuild:
-            _container_instance = AppContainer(
+        # Không bao giờ ghi đè global singleton khi caller truyền api_keys riêng,
+        # custom_classifier, hoặc force_new để tránh rò rỉ credential giữa các session.
+        if api_keys or custom_classifier is not None or force_new:
+            return AppContainer(
                 api_keys=api_keys,
                 default_model=default_model,
                 fallback_models=fallback_models,
                 custom_classifier=custom_classifier,
             )
-            _container_signature = None if custom_classifier is not None else req_signature
+
+        needs_rebuild = _container_instance is None or (
+            any((default_model, fallback_models)) and req_signature != _container_signature
+        )
+        if needs_rebuild:
+            _container_instance = AppContainer(
+                api_keys=None,
+                default_model=default_model,
+                fallback_models=fallback_models,
+                custom_classifier=None,
+            )
+            _container_signature = req_signature
         return _container_instance

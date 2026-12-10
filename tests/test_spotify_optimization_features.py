@@ -7,12 +7,10 @@
 
 from __future__ import annotations
 
-import io
 import json
 import tempfile
 import time
 import unittest
-import urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -518,7 +516,7 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
         from backend.services.detection_service import DetectionService
 
         mock_spotify = MagicMock()
-        detection_service = DetectionService(
+        DetectionService(
             audio_engine=MagicMock(),
             signal_analyzer=MagicMock(),
             classifier=MagicMock(),

@@ -6,11 +6,9 @@ from typing import Any
 
 import librosa
 import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import soundfile as sf
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 from ..core.config import (
     AI_CONTEXT_PATTERN,
@@ -67,11 +65,6 @@ from ..core.config import (
     VOCAL_BAND_FREQ_MAX,
     VOCAL_BAND_FREQ_MIN,
 )
-
-_plot_lock = threading.Lock()
-_plot_executor = concurrent.futures.ThreadPoolExecutor(
-    max_workers=SPECTROGRAM_PLOTTER_WORKERS, thread_name_prefix="spectrogram_plotter"
-)
 from ..core.exceptions import AudioProcessingException
 from ..core.interfaces.repositories.catalog_repository_interface import (
     ICatalogRepository,
@@ -84,6 +77,14 @@ from ..core.interfaces.services.signal_analyzer_interface import ISignalAnalyzer
 from ..core.models.entities import AcousticMetrics, VerdictType
 from ..core.utils import normalize_vietnamese_text
 from ..repositories.database_catalog_repository import DatabaseCatalogRepository
+
+matplotlib.use("Agg")
+
+
+_plot_lock = threading.Lock()
+_plot_executor = concurrent.futures.ThreadPoolExecutor(
+    max_workers=SPECTROGRAM_PLOTTER_WORKERS, thread_name_prefix="spectrogram_plotter"
+)
 
 # Singleton Catalog Repository phục vụ tra cứu động từ Database (kèm cache)
 _default_catalog_repo: ICatalogRepository | None = None
@@ -163,7 +164,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
 
         # Phát hiện bài hát Cover/Remake/Phái sinh từ config
         song_type = str(metadata.get("song_type") or "").lower()
-        title_text = f"{metadata.get('title', '')} {metadata.get('target_title', '')}".lower()
+        title_text = f"{metadata.get('title', '')} {metadata.get('target_title', '')}".lower(
+        )
         query_text = str(metadata.get("raw_query") or "").lower()
         is_cover_or_derivative = any(
             k in song_type or k in title_text or k in query_text for k in DERIVATIVE_KEYWORDS
@@ -191,7 +193,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
             if upload_date and len(upload_date) >= 4:
                 year = int(upload_date[:4])
                 if year < PRE_AI_CUTOFF_YEAR or (
-                    year == PRE_AI_CUTOFF_YEAR and int(upload_date[4:6]) < PRE_AI_CUTOFF_MONTH
+                    year == PRE_AI_CUTOFF_YEAR and int(
+                        upload_date[4:6]) < PRE_AI_CUTOFF_MONTH
                 ):
                     return {
                         "is_ai": False,
@@ -239,7 +242,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
             r"\b(ca\s*sĩ\s*a\.?i|ca\s*sĩ\s*ảo|ai\s*singer|virtual\s*singer|"
             r"giọng\s*hát\s*a\.?i|vocal\s*a\.?i)\b"
         )
-        ai_singer_match = re.search(AI_SINGER_REGEX, combined_text, re.IGNORECASE)
+        ai_singer_match = re.search(
+            AI_SINGER_REGEX, combined_text, re.IGNORECASE)
         if ai_singer_match:
             return {
                 "is_ai": True,
@@ -254,7 +258,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
 
         # 2b. Kiểm tra các thẻ lệnh điều khiển cấu trúc AI sinh nhạc
         if re.search(AI_CONTEXT_PATTERN, combined_text, re.IGNORECASE):
-            ai_prompt_tags = re.findall(SUNO_PROMPT_TAGS_PATTERN, description, re.IGNORECASE)
+            ai_prompt_tags = re.findall(
+                SUNO_PROMPT_TAGS_PATTERN, description, re.IGNORECASE)
             if ai_prompt_tags:
                 return {
                     "is_ai": True,
@@ -355,12 +360,13 @@ class SignalAnalyzerService(ISignalAnalyzer):
             window_len = int(sr * PITCH_WINDOW_SEC)
             if total_len > window_len:
                 start = (total_len - window_len) // 2
-                raw_seg = mono_harm[start : start + window_len]
+                raw_seg = mono_harm[start: start + window_len]
             else:
                 raw_seg = mono_harm
 
             if sr != target_sr:
-                y_vocal = librosa.resample(raw_seg, orig_sr=sr, target_sr=target_sr)
+                y_vocal = librosa.resample(
+                    raw_seg, orig_sr=sr, target_sr=target_sr)
             else:
                 y_vocal = raw_seg
 
@@ -372,7 +378,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
                 frame_length=PITCH_FRAME_LENGTH,
                 hop_length=PITCH_HOP_LENGTH,
             )
-            voiced_mask = (f0 >= PITCH_VOICED_F0_MIN) & (f0 <= PITCH_VOICED_F0_MAX)
+            voiced_mask = (f0 >= PITCH_VOICED_F0_MIN) & (
+                f0 <= PITCH_VOICED_F0_MAX)
             voiced_f0 = f0[voiced_mask]
 
             if len(voiced_f0) < PITCH_MIN_VOICED_FRAMES:
@@ -392,7 +399,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
                 n_fft=PITCH_FRAME_LENGTH,
                 hop_length=PITCH_HOP_LENGTH,
             )
-            formant_var = float(np.var(centroids)) if centroids.shape[1] > 1 else 0.0
+            formant_var = float(
+                np.var(centroids)) if centroids.shape[1] > 1 else 0.0
 
             diffs = np.abs(np.diff(voiced_f0))
             mean_f0 = float(np.mean(voiced_f0))
@@ -454,14 +462,16 @@ class SignalAnalyzerService(ISignalAnalyzer):
             max_len = int(sr * STEM_BLEED_WINDOW_SEC)
             if len(mono_harm) > max_len:
                 start = (len(mono_harm) - max_len) // 2
-                h_seg = mono_harm[start : start + max_len]
-                p_seg = mono_perc[start : start + max_len]
+                h_seg = mono_harm[start: start + max_len]
+                p_seg = mono_perc[start: start + max_len]
             else:
                 h_seg = mono_harm
                 p_seg = mono_perc
 
-            rms_perc = librosa.feature.rms(y=p_seg, hop_length=STEM_BLEED_HOP_LENGTH)[0]
-            rms_harm = librosa.feature.rms(y=h_seg, hop_length=STEM_BLEED_HOP_LENGTH)[0]
+            rms_perc = librosa.feature.rms(
+                y=p_seg, hop_length=STEM_BLEED_HOP_LENGTH)[0]
+            rms_harm = librosa.feature.rms(
+                y=h_seg, hop_length=STEM_BLEED_HOP_LENGTH)[0]
 
             std_p = float(np.std(rms_perc))
             std_h = float(np.std(rms_harm))
@@ -516,7 +526,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
                 stereo_corr = 1.0
 
             # 2. Phân tích phổ tần STFT và Spectral Rolloff
-            D = librosa.stft(mono_y, n_fft=SPECTRAL_STFT_N_FFT, hop_length=SPECTRAL_STFT_HOP_LENGTH)
+            D = librosa.stft(mono_y, n_fft=SPECTRAL_STFT_N_FFT,
+                             hop_length=SPECTRAL_STFT_HOP_LENGTH)
             stft = np.abs(D)
             freqs = librosa.fft_frequencies(sr=sr, n_fft=SPECTRAL_STFT_N_FFT)
 
@@ -545,10 +556,12 @@ class SignalAnalyzerService(ISignalAnalyzer):
             mask_mid_high = (freqs >= 12000) & (freqs < 16000)
             mask_ultra = (freqs >= 16000) & (freqs <= 20000)
             power_mid_high = (
-                float(np.mean(stft[mask_mid_high, :] ** 2)) if np.any(mask_mid_high) else 0.0
+                float(np.mean(stft[mask_mid_high, :] ** 2)
+                      ) if np.any(mask_mid_high) else 0.0
             ) + 1e-12
             power_ultra = (
-                float(np.mean(stft[mask_ultra, :] ** 2)) if np.any(mask_ultra) else 0.0
+                float(np.mean(stft[mask_ultra, :] ** 2)
+                      ) if np.any(mask_ultra) else 0.0
             ) + 1e-12
             shelf_drop_db = float(10 * np.log10(power_mid_high / power_ultra))
 
@@ -564,30 +577,37 @@ class SignalAnalyzerService(ISignalAnalyzer):
             harm_power = float(np.sum(np.abs(H) ** 2)) + 1e-12
             perc_power = float(np.sum(np.abs(P) ** 2)) + 1e-12
             harmonic_ratio = float(harm_power / (harm_power + perc_power))
-            mono_harm = librosa.istft(H, hop_length=SPECTRAL_STFT_HOP_LENGTH, length=len(mono_y))
-            mono_perc = librosa.istft(P, hop_length=SPECTRAL_STFT_HOP_LENGTH, length=len(mono_y))
+            mono_harm = librosa.istft(
+                H, hop_length=SPECTRAL_STFT_HOP_LENGTH, length=len(mono_y))
+            mono_perc = librosa.istft(
+                P, hop_length=SPECTRAL_STFT_HOP_LENGTH, length=len(mono_y))
 
             # 4b. Phân tích vi biến thiên cao độ thanh âm
             pitch_res = self._compute_pitch_jitter(mono_harm, sr=sr)
 
             # 4c. Phân tích hiện tượng rò rỉ âm học đa kênh
-            stem_bleed_res = self._compute_stem_bleed(mono_harm, mono_perc, sr=sr)
+            stem_bleed_res = self._compute_stem_bleed(
+                mono_harm, mono_perc, sr=sr)
 
             # 5. Phân tích vết vân Fourier qua Interface IFakeprintDetector
-            fakeprint_res = self.fakeprint_detector.analyze_waveform(mono_y, sr=sr)
+            fakeprint_res = self.fakeprint_detector.analyze_waveform(
+                mono_y, sr=sr)
             fakeprint_score = fakeprint_res["fakeprint_score"]
             fakeprint_detected = fakeprint_res["fakeprint_detected"]
 
             # 5b. Nhận diện Nhạc không lời
-            vocal_band_mask = (freqs >= VOCAL_BAND_FREQ_MIN) & (freqs <= VOCAL_BAND_FREQ_MAX)
+            vocal_band_mask = (freqs >= VOCAL_BAND_FREQ_MIN) & (
+                freqs <= VOCAL_BAND_FREQ_MAX)
             vocal_band_harm_power = (
                 float(np.sum(np.abs(H[vocal_band_mask, :]) ** 2))
                 if np.any(vocal_band_mask)
                 else 0.0
             )
-            vocal_energy_ratio = round(float(vocal_band_harm_power / harm_power), 4)
+            vocal_energy_ratio = round(
+                float(vocal_band_harm_power / harm_power), 4)
 
-            pitch_label = str(pitch_res.get("pitch_stability_label", "")).lower()
+            pitch_label = str(pitch_res.get(
+                "pitch_stability_label", "")).lower()
             is_instrumental = (
                 vocal_energy_ratio < INSTRUMENTAL_VOCAL_ENERGY_MAX
                 or "instrumental" in pitch_label
@@ -596,7 +616,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
 
             # 5c. Cờ nhận diện AI Vocals đời mới
             rigidity = float(pitch_res.get("pitch_rigidity_ratio", 0.0) or 0.0)
-            stem_bleed = float(stem_bleed_res.get("stem_bleed_score", 0.0) or 0.0)
+            stem_bleed = float(stem_bleed_res.get(
+                "stem_bleed_score", 0.0) or 0.0)
             modern_ai_vocal_suspect = self._is_modern_ai_vocal(
                 rolloff_95=rolloff_95,
                 rigidity=rigidity,
@@ -607,8 +628,11 @@ class SignalAnalyzerService(ISignalAnalyzer):
             )
 
             # 5d. Phân tích độ mạch lạc pha (Phase Coherence) & Nén Clipping Master (Phase 2)
-            phase_coherence = self._calculate_high_freq_phase_coherence(mono_y, sr)
-            crest_factor_db, clipping_ratio, is_clipped_master = self._calculate_clipping_metrics(mono_y)
+            phase_coherence = self._calculate_high_freq_phase_coherence(
+                mono_y, sr, stft_complex=D
+            )
+            crest_factor_db, clipping_ratio, is_clipped_master = self._calculate_clipping_metrics(
+                mono_y)
 
             # 6. Đánh giá nén truyền tải và vết ngắt tần
             has_cutoff = rolloff_95 < COMPRESSION_LOSSY_ROLLOFF_MAX
@@ -692,58 +716,97 @@ class SignalAnalyzerService(ISignalAnalyzer):
                 f"Lỗi khi trích xuất thông số âm học từ '{audio_path}': {e}"
             ) from e
 
-    def _calculate_high_freq_phase_coherence(
-        self, y: np.ndarray, sr: int, fmin: float = 6000.0
-    ) -> float:
-        """Tính toán độ mạch lạc pha (Phase Coherence) dải cao (>6kHz).
-        
-        Vocal con người (kể cả qua Auto-Tune/Melodyne) có độ mạch lạc pha cao (>= 0.65).
-        Neural Vocoder (Suno/Udio) bị phân tán pha ngẫu nhiên (Phase Smearing) dải cao (< 0.55).
-        """
-        try:
-            if len(y) < sr:
-                return 1.0
-            n_fft = 2048
-            hop_length = 512
-            D = librosa.stft(y, n_fft=n_fft, hop_length=hop_length)
-            mag, phase = np.abs(D), np.angle(D)
-            
-            freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
-            hf_idx = np.where(freqs >= fmin)[0]
-            if len(hf_idx) < 5 or phase.shape[1] < 3:
-                return 1.0
-                
-            hf_phase = phase[hf_idx, :]
-            hf_mag = mag[hf_idx, :]
-            
-            dphase = np.diff(hf_phase, axis=1)
-            d2phase = np.diff(dphase, axis=1)
-            d2phase_wrapped = np.angle(np.exp(1j * d2phase))
-            
-            weights = hf_mag[:, 2:] + 1e-9
-            mean_circ_var = np.average(np.abs(d2phase_wrapped), weights=weights)
-            
-            coherence = max(0.0, min(1.0, 1.0 - (mean_circ_var / (np.pi * 0.75))))
-            return float(round(coherence, 3))
-        except Exception:
-            return 1.0
-
-    def _calculate_clipping_metrics(self, y: np.ndarray) -> tuple[float, float, bool]:
-        """Tính toán hệ số đỉnh Crest Factor và tỷ lệ mẫu chạm trần clipping (Phonk/EDM)."""
-        try:
-            if len(y) == 0:
-                return 12.0, 0.0, False
-            peak = float(np.max(np.abs(y)))
-            rms = float(np.sqrt(np.mean(y**2))) + 1e-9
-            crest_factor_db = float(round(20.0 * np.log10(max(peak, 1e-9) / rms), 2))
-            
-            clipping_samples = int(np.sum(np.abs(y) >= 0.985))
-            clipping_ratio = float(round(clipping_samples / max(len(y), 1), 4))
-            is_clipped_master = bool(clipping_ratio >= 0.015 or (crest_factor_db < 7.0 and clipping_ratio >= 0.005))
-            return crest_factor_db, clipping_ratio, is_clipped_master
-        except Exception:
-            return 12.0, 0.0, False
-
+    def _calculate_high_freq_phase_coherence(
+
+        self, y: np.ndarray, sr: int, fmin: float = 6000.0, stft_complex: np.ndarray | None = None
+
+    ) -> float:
+        """Tính toán độ mạch lạc pha (Phase Coherence) dải cao (>6kHz).
+
+
+
+        Vocal con người (kể cả qua Auto-Tune/Melodyne) có độ mạch lạc pha cao (>= 0.65).
+
+        Neural Vocoder (Suno/Udio) bị phân tán pha ngẫu nhiên (Phase Smearing) dải cao (< 0.55).
+
+        """
+
+        try:
+
+            if len(y) < sr:
+
+                return 1.0
+
+            n_fft = 2048
+
+            hop_length = 512
+
+            D = stft_complex if stft_complex is not None else librosa.stft(
+                y, n_fft=n_fft, hop_length=hop_length)
+
+            mag, phase = np.abs(D), np.angle(D)
+
+            freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+
+            hf_idx = np.where(freqs >= fmin)[0]
+
+            if len(hf_idx) < 5 or phase.shape[1] < 3:
+
+                return 1.0
+
+            hf_phase = phase[hf_idx, :]
+
+            hf_mag = mag[hf_idx, :]
+
+            dphase = np.diff(hf_phase, axis=1)
+
+            d2phase = np.diff(dphase, axis=1)
+
+            d2phase_wrapped = np.angle(np.exp(1j * d2phase))
+
+            weights = hf_mag[:, 2:] + 1e-9
+
+            mean_circ_var = np.average(
+                np.abs(d2phase_wrapped), weights=weights)
+
+            coherence = max(
+                0.0, min(1.0, 1.0 - (mean_circ_var / (np.pi * 0.75))))
+
+            return float(round(coherence, 3))
+
+        except Exception:
+
+            return 1.0
+
+    def _calculate_clipping_metrics(self, y: np.ndarray) -> tuple[float, float, bool]:
+        """Tính toán hệ số đỉnh Crest Factor và tỷ lệ mẫu chạm trần clipping (Phonk/EDM)."""
+
+        try:
+
+            if len(y) == 0:
+
+                return 12.0, 0.0, False
+
+            peak = float(np.max(np.abs(y)))
+
+            rms = float(np.sqrt(np.mean(y**2))) + 1e-9
+
+            crest_factor_db = float(
+                round(20.0 * np.log10(max(peak, 1e-9) / rms), 2))
+
+            clipping_samples = int(np.sum(np.abs(y) >= 0.985))
+
+            clipping_ratio = float(round(clipping_samples / max(len(y), 1), 4))
+
+            is_clipped_master = bool(clipping_ratio >= 0.015 or (
+                crest_factor_db < 7.0 and clipping_ratio >= 0.005))
+
+            return crest_factor_db, clipping_ratio, is_clipped_master
+
+        except Exception:
+
+            return 12.0, 0.0, False
+
     def _get_tier3_spectrogram_title(self, metrics: AcousticMetrics) -> str:
         """Trả về tiêu đề trung tính khoa học cho Subplot 3 của ảnh phổ."""
         return "TẦNG 3: PHỔ DƯ SAI FOURIER (FOURIER RESIDUAL DECONVOLUTION SPECTRUM)"
@@ -771,9 +834,11 @@ class SignalAnalyzerService(ISignalAnalyzer):
 
                 # TẦNG 1: Mel-Spectrogram toàn dải (Full Mix)
                 if stft_mag is not None:
-                    S = librosa.feature.melspectrogram(S=stft_mag**2, sr=sr, n_mels=128, fmax=sr // 2)
+                    S = librosa.feature.melspectrogram(
+                        S=stft_mag**2, sr=sr, n_mels=128, fmax=sr // 2)
                 else:
-                    S = librosa.feature.melspectrogram(y=mono_y, sr=sr, n_mels=128, fmax=sr // 2)
+                    S = librosa.feature.melspectrogram(
+                        y=mono_y, sr=sr, n_mels=128, fmax=sr // 2)
                 S_dB = librosa.power_to_db(S, ref=np.max)
                 img1 = librosa.display.specshow(
                     S_dB, x_axis="time", y_axis="mel", sr=sr, fmax=sr // 2, ax=ax1, cmap="magma"
@@ -789,7 +854,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
                 ax1.tick_params(colors="#94A3B8")
                 ax1.yaxis.label.set_color("#94A3B8")
                 ax1.xaxis.label.set_color("#94A3B8")
-                cbar1 = fig.colorbar(img1, ax=ax1, format="%+2.0f dB", pad=0.02)
+                cbar1 = fig.colorbar(
+                    img1, ax=ax1, format="%+2.0f dB", pad=0.02)
                 cbar1.ax.tick_params(colors="#94A3B8")
 
                 # TẦNG 2: Mel-Spectrogram sóng hài
@@ -817,7 +883,8 @@ class SignalAnalyzerService(ISignalAnalyzer):
                 ax2.tick_params(colors="#94A3B8")
                 ax2.yaxis.label.set_color("#94A3B8")
                 ax2.xaxis.label.set_color("#94A3B8")
-                cbar2 = fig.colorbar(img2, ax=ax2, format="%+2.0f dB", pad=0.02)
+                cbar2 = fig.colorbar(
+                    img2, ax=ax2, format="%+2.0f dB", pad=0.02)
                 cbar2.ax.tick_params(colors="#94A3B8")
 
                 # TẦNG 3: Phổ vân Fourier Deconvolution ISMIR 2025
@@ -833,8 +900,10 @@ class SignalAnalyzerService(ISignalAnalyzer):
                         label="Fourier Comb Residue",
                     )
                     ax3.set_xlim(sub_freqs[0] / 1000.0, sub_freqs[-1] / 1000.0)
-                    ax3.set_xlabel("Tần số (kHz)", color="#94A3B8", fontsize=9.5)
-                    ax3.set_ylabel("Cường độ vân", color="#94A3B8", fontsize=9.5)
+                    ax3.set_xlabel(
+                        "Tần số (kHz)", color="#94A3B8", fontsize=9.5)
+                    ax3.set_ylabel(
+                        "Cường độ vân", color="#94A3B8", fontsize=9.5)
                     ax3.grid(True, linestyle="--", alpha=0.3, color="#475569")
 
                     ax3.set_title(

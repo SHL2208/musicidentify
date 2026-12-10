@@ -4,12 +4,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..core.config import BATCH_SLEEP_INTERVAL
-from ..core.utils import call_with_supported_kwargs
 from ..core.interfaces.repositories.track_repository_interface import ITrackRepository
 from ..core.interfaces.services.batch_service_interface import IBatchService
 from ..core.interfaces.services.detection_service_interface import IDetectionService
 from ..core.interfaces.services.report_service_interface import IReportService
 from ..core.models.entities import BatchReport, DetectionResult, InputType, TrackItem, VerdictType
+from ..core.utils import call_with_supported_kwargs
 from ..repositories.file_report_repository import clean_excel_text
 
 logger = logging.getLogger(__name__)

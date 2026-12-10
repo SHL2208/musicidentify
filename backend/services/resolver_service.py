@@ -1,34 +1,19 @@
 import hashlib
-
 import json
-
+import logging
 import os
-
 import re
-
 import ssl
-
 import sys
-
 import urllib.parse
-
 import urllib.request
-
 from datetime import datetime
-
 from difflib import SequenceMatcher
-
 from pathlib import Path
-
 from typing import Any, cast
 
-
-
 import pandas as pd
-
 import yt_dlp
-
-
 
 from ..core.config import (
     ENABLE_SPOTIFY_PRE_SEARCH,
@@ -36,12 +21,13 @@ from ..core.config import (
     get_js_runtimes_config,
     get_youtube_proxy,
 )
-
 from ..core.exceptions import InvalidInputException, TrackNotFoundException
 from ..core.interfaces.services.resolver_interface import IInputResolver
 from ..core.interfaces.services.spotify_service_interface import ISpotifyService
 from ..core.models.entities import InputType, TrackItem
 from .spotify_service import SpotifyService
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -84,11 +70,7 @@ SPOTIFY_REGEX = re.compile(
 
 
 from ..core.utils import extract_first_entry as _extract_first_entry
-
 from ..core.utils import normalize_vietnamese_text
-
-
-
 
 
 def _normalize_text(text: str) -> str:
@@ -1396,7 +1378,7 @@ class InputResolverService(IInputResolver):
                         target_title = spot_match["title"]
                     if spot_match.get("artist") and not target_artist:
                         target_artist = spot_match["artist"]
-            except Exception as spot_err:
+            except Exception:
                 pass
 
         # TẦNG 1: Ưu tiên tìm kiếm trên YouTube qua Smart Matcher (kho nhạc lớn nhất, hỗ trợ Stream Slice 45s, không bị khóa VIP)

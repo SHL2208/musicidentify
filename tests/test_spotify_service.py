@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import unittest
-from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 from backend.services.spotify_service import SpotifyService
@@ -74,18 +73,16 @@ class TestSpotifyService(unittest.TestCase):
         self.assertEqual(parsed["popularity"], 85)
         self.assertTrue(parsed["is_official_api"])
 
-    @patch("urllib.request.urlopen")
-    def test_get_access_token_success(self, mock_urlopen: MagicMock) -> None:
+    def test_get_access_token_success(self) -> None:
         """Kiểm tra lấy token thành công qua Client Credentials Flow."""
         token_response_payload = json.dumps({"access_token": "mock_token_abc_123", "expires_in": 3600}).encode("utf-8")
-        mock_urlopen.return_value.__enter__.return_value = BytesIO(token_response_payload)
-
-        token = self.service._get_access_token()
+        mock_resp = MagicMock(status_code=200, content=token_response_payload, reason="OK", headers={})
+        with patch.object(self.service._http_session, "request", return_value=mock_resp):
+            token = self.service._get_access_token()
         self.assertEqual(token, "mock_token_abc_123")
         self.assertEqual(self.service._access_token, "mock_token_abc_123")
 
-    @patch("urllib.request.urlopen")
-    def test_search_tracks_with_official_api(self, mock_urlopen: MagicMock) -> None:
+    def test_search_tracks_with_official_api(self) -> None:
         """Kiểm tra tìm kiếm bài hát khi đã có token xác thực."""
         # Giả lập token có sẵn
         self.service._access_token = "valid_token"
@@ -106,9 +103,14 @@ class TestSpotifyService(unittest.TestCase):
                 ]
             }
         }
-        mock_urlopen.return_value.__enter__.return_value = BytesIO(json.dumps(mock_search_data).encode("utf-8"))
-
-        results = self.service.search_tracks(query="Nơi Này Có Anh", artist="Sơn Tùng M-TP")
+        mock_resp = MagicMock(
+            status_code=200,
+            content=json.dumps(mock_search_data).encode("utf-8"),
+            reason="OK",
+            headers={},
+        )
+        with patch.object(self.service._http_session, "request", return_value=mock_resp):
+            results = self.service.search_tracks(query="Nơi Này Có Anh", artist="Sơn Tùng M-TP")
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["id"], "abc123")
         self.assertEqual(results[0]["title"], "Nơi Này Có Anh")
@@ -162,32 +164,30 @@ class TestSpotifyService(unittest.TestCase):
 
     def test_spotify_quota_exceeded_circuit_breaker(self) -> None:
         """Kiểm tra cơ chế Circuit Breaker tự ngắt khi gặp lỗi HTTP 429 Quota Exceeded."""
-        import urllib.error
-
         self.service._access_token = "valid_token"
         self.service._token_expires_at = 9999999999.0
         self.assertFalse(self.service._quota_exceeded)
 
         # Giả lập phản hồi 429 từ Spotify API
-        err_fp = BytesIO(b'{"error":{"status":429,"message":"Too many requuests","reason":"QUOTA_EXCEEDED"}}')
-        http_429_err = urllib.error.HTTPError(
-            url="https://api.spotify.com/v1/search",
-            code=429,
-            msg="Too Many Requests",
-            hdrs={},
-            fp=err_fp,
+        resp_429 = MagicMock(
+            status_code=429,
+            content=b'{"error":{"status":429,"message":"Too many requuests","reason":"QUOTA_EXCEEDED"}}',
+            reason="Too Many Requests",
+            headers={},
         )
 
-        with patch("urllib.request.urlopen", side_effect=http_429_err):
+        with patch("time.sleep"), patch.object(
+            self.service._http_session, "request", return_value=resp_429
+        ):
             # Lần gọi đầu tiên: Gặp 429 và kích hoạt Circuit Breaker
             res1 = self.service.search_tracks("Test Song")
             self.assertTrue(self.service._quota_exceeded)
             self.assertEqual(res1[0]["id"], "search_fallback")
 
-        # Lần gọi thứ hai: urllib.request.urlopen không được gọi vì circuit breaker đã ngắt
-        with patch("urllib.request.urlopen") as mock_url:
+        # Lần gọi thứ hai: _http_session.request không được gọi vì circuit breaker đã ngắt
+        with patch.object(self.service._http_session, "request") as mock_req:
             res2 = self.service.search_tracks("Another Song")
-            mock_url.assert_not_called()
+            mock_req.assert_not_called()
             self.assertEqual(res2[0]["id"], "search_fallback")
 
 

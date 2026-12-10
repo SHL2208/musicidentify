@@ -105,11 +105,12 @@ class AudioEngineService(IAudioEngine):
         """
         # Phase 3: Kiểm tra Local Audio Cache chống Link Rot và tăng tốc Benchmark
         import hashlib
+
         from ..core.utils import normalize_vietnamese_text
         cache_dir = Path("data/audio_cache")
         norm_t = normalize_vietnamese_text(str(track.track_title or track.raw_query or "")).lower().strip()
         norm_a = normalize_vietnamese_text(str(track.artist or "")).lower().strip()
-        cache_key = hashlib.md5(f"{norm_t}_{norm_a}".encode("utf-8")).hexdigest()
+        cache_key = hashlib.md5(f"{norm_t}_{norm_a}".encode()).hexdigest()
         cached_file = cache_dir / f"{cache_key}.wav"
         if cached_file.exists() and cached_file.stat().st_size > 50_000:
             _safe_log(f"[AudioEngine] Local Audio Cache HIT cho bài '{track.track_title or track.raw_query}': {cached_file.name}")

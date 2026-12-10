@@ -30,7 +30,7 @@ class TrackModel(Base):
     raw_query = Column(Text, nullable=False)
     input_type = Column(String(20), nullable=False)
     resolved_url = Column(Text, nullable=True)
-    track_title = Column(String(255), nullable=True)
+    track_title = Column(String(255), nullable=True, index=True)
     artist = Column(String(255), nullable=True)
     duration_sec = Column(Float, nullable=True)
     platform = Column(String(50), nullable=True)
@@ -43,7 +43,7 @@ class TrackModel(Base):
     match_score = Column(Float, nullable=True)
     status = Column(String(20), default="PENDING")
     created_at = Column(DateTime(timezone=True), default=get_utc_now)
-    updated_at = Column(DateTime(timezone=True), default=get_utc_now, onupdate=get_utc_now)
+    updated_at = Column(DateTime(timezone=True), default=get_utc_now, onupdate=get_utc_now, index=True)
 
     detection_result = relationship(
         "DetectionResultModel", back_populates="track", uselist=False, cascade="all, delete-orphan"
@@ -76,7 +76,7 @@ class DetectionResultModel(Base):
     consensus_verdict = Column(String(50), nullable=True)
     spotify_url = Column(Text, nullable=True)
     spotify_metadata = Column(JSON, nullable=True)
-    processed_at = Column(DateTime(timezone=True), default=get_utc_now)
+    processed_at = Column(DateTime(timezone=True), default=get_utc_now, index=True)
 
     track = relationship("TrackModel", back_populates="detection_result")
     acoustic_metrics = relationship(
@@ -232,7 +232,7 @@ class BenchmarkItemModel(Base):
         String(64), ForeignKey("benchmark_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
     media_id = Column(String(64), nullable=True)
-    track_title = Column(String(255), nullable=True)
+    track_title = Column(String(255), nullable=True, index=True)
     artist = Column(String(255), nullable=True)
     ground_truth = Column(String(10), nullable=False)
     prediction = Column(String(10), nullable=False)

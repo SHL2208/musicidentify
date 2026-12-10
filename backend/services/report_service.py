@@ -259,7 +259,9 @@ class ReportService(IReportService):
         và xuất ra định dạng bytes (Excel hoặc CSV).
         """
         import io
+
         import pandas as pd
+
         from ..core.utils import clean_excel_text
 
         spot_rows = []
@@ -328,7 +330,9 @@ class ReportService(IReportService):
     ) -> bytes:
         """Ghép nối kết quả phân loại Song Type vào DataFrame gốc (đối soát 1-1) và xuất Excel/CSV."""
         import io
+
         import pandas as pd
+
         from ..core.utils import clean_excel_text
 
         st_rows: list[dict[str, Any]] = []

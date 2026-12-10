@@ -9,7 +9,6 @@ Hoàn toàn KHÔNG tiêu tốn quota Spotify API:
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import threading

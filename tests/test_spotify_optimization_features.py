@@ -259,14 +259,6 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
         self.service._access_token = "valid_token"
         self.service._token_expires_at = time.time() + 3600
 
-        err_fp = io.BytesIO(b'{"error":{"status":503,"message":"no healthy upstream"}}')
-        http_503_err = urllib.error.HTTPError(
-            url="https://api.spotify.com/v1/search",
-            code=503,
-            msg="Service Unavailable",
-            hdrs={},
-            fp=err_fp,
-        )
         success_response = {
             "tracks": {
                 "items": [
@@ -282,10 +274,18 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
                 ]
             }
         }
-        success_fp = io.BytesIO(json.dumps(success_response).encode("utf-8"))
+        resp_503 = MagicMock(status_code=503, content=b"Service Unavailable", reason="Service Unavailable", headers={})
+        resp_ok = MagicMock(
+            status_code=200,
+            content=json.dumps(success_response).encode("utf-8"),
+            reason="OK",
+            headers={},
+        )
 
         with patch("time.sleep"):
-            with patch("urllib.request.urlopen", side_effect=[http_503_err, success_fp]):
+            with patch.object(
+                self.service._http_session, "request", side_effect=[resp_503, resp_ok]
+            ):
                 results = self.service.search_tracks("Nâng Tầm Cuộc Chơi")
                 self.assertEqual(len(results), 1)
                 self.assertEqual(results[0]["id"], "ok_after_503")
@@ -469,16 +469,7 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
         self.service._access_token = "valid_token"
         self.service._token_expires_at = time.time() + 3600
 
-        # Lần 1 ném 429 với Retry-After: 1, lần 2 trả về JSON thành công
-        err_fp = io.BytesIO(b'{"error":{"status":429,"message":"Rate limit"}}')
-        http_429_err = urllib.error.HTTPError(
-            url="https://api.spotify.com/v1/search",
-            code=429,
-            msg="Too Many Requests",
-            hdrs={"Retry-After": "1"},
-            fp=err_fp,
-        )
-
+        # Lần 1 trả 429 với Retry-After: 1, lần 2 trả về JSON thành công
         success_response = {
             "tracks": {
                 "items": [
@@ -494,10 +485,23 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
                 ]
             }
         }
-        success_fp = io.BytesIO(json.dumps(success_response).encode("utf-8"))
+        resp_429 = MagicMock(
+            status_code=429,
+            content=b'{"error":{"status":429,"message":"Rate limited"}}',
+            reason="Too Many Requests",
+            headers={"Retry-After": "1"},
+        )
+        resp_ok = MagicMock(
+            status_code=200,
+            content=json.dumps(success_response).encode("utf-8"),
+            reason="OK",
+            headers={},
+        )
 
         with patch("time.sleep") as mock_sleep:
-            with patch("urllib.request.urlopen", side_effect=[http_429_err, success_fp]):
+            with patch.object(
+                self.service._http_session, "request", side_effect=[resp_429, resp_ok]
+            ):
                 results = self.service.search_tracks("Bài Hát Retry")
                 self.assertEqual(len(results), 1)
                 self.assertEqual(results[0]["id"], "retry_track")

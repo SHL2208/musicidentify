@@ -1,4 +1,5 @@
 import sys
+import uuid
 from pathlib import Path
 
 # Add project root to sys.path
@@ -10,20 +11,26 @@ import streamlit as st
 
 from backend.core.config import TEMP_DIR
 from frontend.components.batch_view import render_batch_view
-from frontend.components.song_type_view import render_song_type_view
-from frontend.components.spotify_view import render_spotify_view
 
 # UI Components
 from frontend.components.header import render_header
 from frontend.components.metrics_display import render_metrics_display
 from frontend.components.sidebar import render_sidebar
+from frontend.components.song_type_view import render_song_type_view
 from frontend.components.spectrogram_viewer import render_spectrogram_viewer
+from frontend.components.spotify_view import render_spotify_view
 from frontend.components.ui_compat import get_width_kwargs, render_spotify_toggle
 from frontend.components.verdict_card import render_verdict_card
 from frontend.services.backend_client import BackendClient
 
 # State & Services
 from frontend.state.session_state import init_session_state
+
+
+@st.cache_data(show_spinner=False)
+def _load_css_content(css_path: str) -> str:
+    path = Path(css_path)
+    return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
 def main():
@@ -35,11 +42,10 @@ def main():
         initial_sidebar_state="expanded",
     )
 
-    # Load CSS Styles
-    css_file = Path(__file__).parent / "assets" / "styles.css"
-    if css_file.exists():
-        with open(css_file, encoding="utf-8") as f:
-            st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
+    # Load CSS Styles (cached)
+    css_content = _load_css_content(str(Path(__file__).parent / "assets" / "styles.css"))
+    if css_content:
+        st.markdown(f"<style>{css_content}</style>", unsafe_allow_html=True)
 
     # Initialize Session State
     init_session_state()
@@ -86,6 +92,7 @@ def main():
 
         query_to_process = None
         target_display_name = ""
+        uploaded_temp_path: Path | None = None
 
         if input_method == "🔗 Nhập Link YouTube / Tên bài hát":
             col_input, col_btn = st.columns([4, 1])
@@ -124,10 +131,14 @@ def main():
                     key="btn_file",
                     **get_width_kwargs(st.button),
                 )
+            uploaded_temp_path: Path | None = None
             if submit_file_btn and uploaded_audio:
-                save_path = TEMP_DIR / uploaded_audio.name
+                safe_suffix = Path(uploaded_audio.name).suffix or ".audio"
+                save_path = TEMP_DIR / f"upload_{uuid.uuid4().hex[:10]}{safe_suffix}"
+                save_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(save_path, "wb") as f:
                     f.write(uploaded_audio.getbuffer())
+                uploaded_temp_path = save_path
                 query_to_process = str(save_path)
                 target_display_name = uploaded_audio.name
 
@@ -169,6 +180,9 @@ def main():
                         )
                     else:
                         st.error(f"❌ Lỗi khi phân tích: {e}")
+                finally:
+                    if uploaded_temp_path and uploaded_temp_path.exists():
+                        uploaded_temp_path.unlink(missing_ok=True)
 
         # Hiển thị kết quả
         if st.session_state.single_result:

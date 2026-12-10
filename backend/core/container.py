@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 
 from ..api.controllers.batch_controller import BatchController
@@ -16,6 +17,7 @@ from ..services.batch_service import BatchService
 from ..services.detection_service import DetectionService
 from ..services.fakeprint_detector_service import FakeprintDetectorService
 from ..services.gemini_classifier_service import GeminiClassifierService
+
 # from ..services.local_llm_classifier_service import LocalLLMClassifierService
 # from ..services.routing_classifier_service import RoutingClassifierService
 from ..services.report_service import ReportService
@@ -197,6 +199,8 @@ class AppContainer:
 
 # Global default container instance
 _container_instance: AppContainer | None = None
+_container_signature: tuple[tuple[str, ...], str | None, tuple[str, ...]] | None = None
+_container_lock = threading.Lock()
 
 
 def get_container(
@@ -206,20 +210,29 @@ def get_container(
     custom_classifier: IAIClassifier | None = None,
     force_new: bool = False,
 ) -> AppContainer:
-    """Singleton getter / factory cho Dependency Injection Container."""
-    global _container_instance
-    if (
-        _container_instance is None
-        or force_new
-        or custom_classifier
-        or api_keys
-        or default_model
-        or fallback_models
-    ):
-        _container_instance = AppContainer(
-            api_keys=api_keys,
-            default_model=default_model,
-            fallback_models=fallback_models,
-            custom_classifier=custom_classifier,
+    """Singleton getter / factory cho Dependency Injection Container (thread-safe)."""
+    global _container_instance, _container_signature
+    req_signature = (
+        tuple(api_keys) if api_keys else (),
+        default_model,
+        tuple(fallback_models) if fallback_models else (),
+    )
+    with _container_lock:
+        needs_rebuild = (
+            _container_instance is None
+            or force_new
+            or custom_classifier is not None
+            or (
+                any((api_keys, default_model, fallback_models))
+                and req_signature != _container_signature
+            )
         )
-    return _container_instance
+        if needs_rebuild:
+            _container_instance = AppContainer(
+                api_keys=api_keys,
+                default_model=default_model,
+                fallback_models=fallback_models,
+                custom_classifier=custom_classifier,
+            )
+            _container_signature = None if custom_classifier is not None else req_signature
+        return _container_instance

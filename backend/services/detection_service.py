@@ -9,7 +9,6 @@ from ..core.config import (
     PRE_AI_CUTOFF_MONTH,
     PRE_AI_CUTOFF_YEAR,
 )
-from ..core.utils import call_with_supported_kwargs
 from ..core.interfaces.repositories.track_repository_interface import ITrackRepository
 from ..core.interfaces.services.audio_engine_interface import IAudioEngine
 from ..core.interfaces.services.classifier_interface import IAIClassifier
@@ -25,6 +24,7 @@ from ..core.models.entities import (
     VerdictType,
     WorkType,
 )
+from ..core.utils import call_with_supported_kwargs
 from .gemini_classifier_service import is_derivative_or_remix_context
 from .work_type_resolver import resolve_work_type_from_metadata
 
@@ -1267,18 +1267,6 @@ class DetectionService(IDetectionService):
             or (metrics.fakeprint_score >= 0.55 and stem_bleed_val >= 0.35)
             or (getattr(metrics, "modern_ai_vocal_suspect", False) and metrics.fakeprint_score >= 0.45)
         )
-        from ..core.config import OPUS_STREAMING_FAKEPRINT_THRESHOLD
-
-        has_ai_audio_evidence = (
-            metrics.fakeprint_score >= OPUS_STREAMING_FAKEPRINT_THRESHOLD
-            or comb_sig >= (0.75 if is_clipped else 0.70)
-            or getattr(metrics, "ultrasonic_cutoff_detected", False)
-            or stem_bleed_val >= 0.35
-            or (getattr(metrics, "pitch_rigidity_ratio", 0.0) or 0.0) >= 0.40
-            or getattr(metrics, "modern_ai_vocal_suspect", False)
-            or phase_coh < 0.60
-        )
-
         # Bằng chứng âm học thích ứng với định dạng nén lossy streaming (Opus/AAC/YouTube)
         has_lossy_ai_evidence = (
             metrics.fakeprint_score >= 0.15

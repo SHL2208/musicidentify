@@ -74,13 +74,23 @@ if DATABASE_URL:
 
 
 def init_db() -> None:
-    """Tự động kiểm tra và tạo các bảng mới trong Database nếu chưa tồn tại."""
+    """Tự động kiểm tra và tạo các bảng mới + index tối ưu trong Database nếu chưa tồn tại."""
     if engine is not None:
         try:
+            from sqlalchemy import text
+
             from .models import db_models  # noqa: F401
 
             Base.metadata.create_all(bind=engine, checkfirst=True)
-            logger.info("Đã đồng bộ schema CSDL thành công qua SQLAlchemy metadata.")
+            index_statements = [
+                "CREATE INDEX IF NOT EXISTS idx_tracks_updated_at ON tracks (updated_at)",
+                "CREATE INDEX IF NOT EXISTS idx_tracks_track_title ON tracks (track_title)",
+                "CREATE INDEX IF NOT EXISTS idx_detection_results_processed_at ON detection_results (processed_at)",
+            ]
+            with engine.begin() as conn:
+                for stmt in index_statements:
+                    conn.execute(text(stmt))
+            logger.info("Đã đồng bộ schema và index CSDL thành công qua SQLAlchemy metadata.")
         except Exception as e:
             logger.warning(f"Không thể tự động đồng bộ schema CSDL: {e}")
 

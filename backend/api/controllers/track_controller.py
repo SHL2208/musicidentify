@@ -1,7 +1,6 @@
 from typing import Any
 
 from backend.core.config import SPOTIFY_BATCH_WORKERS, SPOTIFY_SEARCH_LIMIT
-
 from backend.core.interfaces.repositories.track_repository_interface import ITrackRepository
 from backend.core.interfaces.services.detection_service_interface import IDetectionService
 from backend.core.interfaces.services.resolver_interface import IInputResolver

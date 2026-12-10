@@ -9,9 +9,12 @@
 from __future__ import annotations
 
 import inspect
+import ipaddress
+import os
 import re
 import unicodedata
 from typing import Any
+from urllib.parse import urlparse
 
 
 def call_with_supported_kwargs(func: Any, *args: Any, **kwargs: Any) -> Any:
@@ -158,5 +161,56 @@ def clean_forensic_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
 
         lines = [line.strip() for line in desc.splitlines() if line.strip()]
         cleaned["description"] = "\n".join(lines)
+
+    return cleaned
+
+
+_BLOCKED_SSRF_HOSTS = {"localhost", "host.docker.internal", "metadata.google.internal"}
+_WINDOWS_PATH_RE = re.compile(r"^[a-zA-Z]:[\\/]|^\\\\")
+
+
+def validate_external_query(query: str) -> str:
+    """Kiểm tra truy vấn đầu vào từ REST API công khai nhằm chặn SSRF và đọc tệp cục bộ (LFI).
+
+    Chỉ áp dụng tại ranh giới HTTP Router để không ảnh hưởng luồng upload tệp nội bộ của Streamlit.
+    """
+    cleaned = (query or "").strip()
+    if not cleaned:
+        raise ValueError("Truy vấn đầu vào không được để trống.")
+
+    low = cleaned.lower()
+    if "://" in cleaned:
+        parsed = urlparse(cleaned)
+        if parsed.scheme.lower() not in ("http", "https"):
+            raise ValueError(f"Giao thức URL không được hỗ trợ: {parsed.scheme}")
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        if (
+            not host
+            or host in _BLOCKED_SSRF_HOSTS
+            or host.endswith((".local", ".internal"))
+        ):
+            raise ValueError("Không cho phép truy cập địa chỉ máy chủ nội bộ (SSRF protection).")
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return cleaned
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+        ):
+            raise ValueError("Không cho phép truy cập dải IP nội bộ (SSRF protection).")
+        return cleaned
+
+    if (
+        low.startswith(("file:", "/", "\\", "~/", "./", "../"))
+        or _WINDOWS_PATH_RE.match(cleaned)
+        or os.path.exists(cleaned)
+    ):
+        raise ValueError(
+            "API không cho phép truy cập trực tiếp đường dẫn tệp cục bộ trên máy chủ."
+        )
 
     return cleaned

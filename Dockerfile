@@ -57,8 +57,12 @@ COPY scripts/ ./scripts/
 COPY data/catalogs/ ./data/catalogs/
 COPY *.py ./
 
-# Ensure data directories exist for runtime caches and outputs
-RUN mkdir -p /app/data/temp /app/data/outputs /app/data/audio_cache /app/data/catalogs
+# Ensure data directories exist and drop privileges to non-root user
+RUN useradd --create-home --uid 1000 appuser \
+    && mkdir -p /app/data/temp /app/data/outputs /app/data/audio_cache /app/data/catalogs \
+    && chown -R appuser:appuser /app/data
+
+USER appuser
 
 # Expose Streamlit (8501) and FastAPI (8000)
 EXPOSE 8501 8000

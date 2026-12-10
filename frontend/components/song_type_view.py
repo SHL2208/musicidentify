@@ -9,8 +9,8 @@ Hoạt động hoàn toàn bằng metadata (0 tải audio, 0% quota Spotify API)
 
 from __future__ import annotations
 
+import html
 import time
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -59,16 +59,16 @@ def _render_single_result_card(res: SongTypeResult) -> None:
         <div style="border:1px solid {fg}33;background:{bg};padding:16px 20px;border-radius:12px;margin:10px 0;">
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
                 <span style="background:{fg};color:#fff;padding:4px 12px;border-radius:999px;font-weight:700;font-size:0.95rem;">
-                    {res.display_label}
+                    {html.escape(str(res.display_label), quote=True)}
                 </span>
-                <span style="color:{fg};font-weight:600;">{res.label_vi}</span>
+                <span style="color:{fg};font-weight:600;">{html.escape(str(res.label_vi), quote=True)}</span>
                 {review_badge}
             </div>
             <div style="margin-top:10px;color:#1e293b;font-size:0.93rem;">
-                <b>Bài hát:</b> {res.input_title} &nbsp;|&nbsp;
-                <b>Nghệ sĩ:</b> {res.input_artist or '—'} &nbsp;|&nbsp;
+                <b>Bài hát:</b> {html.escape(str(res.input_title), quote=True)} &nbsp;|&nbsp;
+                <b>Nghệ sĩ:</b> {html.escape(str(res.input_artist or '—'), quote=True)} &nbsp;|&nbsp;
                 <b>Độ tin cậy:</b> {res.confidence * 100:.0f}% &nbsp;|&nbsp;
-                <b>Nguồn:</b> <code>{res.source.value}</code>
+                <b>Nguồn:</b> <code>{html.escape(str(res.source.value), quote=True)}</code>
             </div>
         </div>
         """,
@@ -369,10 +369,19 @@ def render_song_type_view(client: BackendClient) -> None:
             st.session_state.song_type_batch_job_id = None
             st.rerun()
 
-    # Hiển thị tiến trình & kết quả của Job hiện tại
-    if snap is not None:
+    # Hiển thị tiến trình & kết quả của Job hiện tại (ưu tiên @st.fragment tránh full-page rerun)
+    def _render_job_status_body() -> None:
+        curr_snap = client.get_song_type_batch_snapshot(active_job_id) if active_job_id else None
+        if curr_snap is None:
+            return
+        curr_running = curr_snap.status in (SongTypeJobStatus.QUEUED, SongTypeJobStatus.RUNNING)
+
         st.divider()
-        pct = (snap.completed_tracks / snap.total_tracks) if snap.total_tracks > 0 else 0.0
+        pct = (
+            (curr_snap.completed_tracks / curr_snap.total_tracks)
+            if curr_snap.total_tracks > 0
+            else 0.0
+        )
         phase_labels = {
             "QUEUED": "Đang khởi tạo",
             "RULE": "Pha 1/3: Rule & Catalog",
@@ -380,16 +389,16 @@ def render_song_type_view(client: BackendClient) -> None:
             "GEMINI": "Pha 3/3: Xác nhận Gemini Text-Only",
             "DONE": "Hoàn tất",
         }
-        phase_text = phase_labels.get(snap.phase, snap.phase)
+        phase_text = phase_labels.get(curr_snap.phase, curr_snap.phase)
 
         st.progress(
             min(1.0, max(0.0, pct)),
             text=(
-                f"{phase_text} — {snap.completed_tracks:,}/{snap.total_tracks:,} bài "
-                f"({pct * 100:.1f}%) | Đã chạy: {format_time_duration(snap.elapsed_sec)}"
+                f"{phase_text} — {curr_snap.completed_tracks:,}/{curr_snap.total_tracks:,} bài "
+                f"({pct * 100:.1f}%) | Đã chạy: {format_time_duration(curr_snap.elapsed_sec)}"
                 + (
-                    f" | Ước tính còn lại: {format_time_duration(snap.eta_sec)}"
-                    if snap.eta_sec > 0 and is_running
+                    f" | Ước tính còn lại: {format_time_duration(curr_snap.eta_sec)}"
+                    if curr_snap.eta_sec > 0 and curr_running
                     else ""
                 )
             ),
@@ -397,50 +406,50 @@ def render_song_type_view(client: BackendClient) -> None:
 
         # Thống kê phân bố nhãn
         m1, m2, m3, m4, m5 = st.columns(5)
-        m1.metric("Original", snap.counts_by_type.get("ORIGINAL", 0))
-        m2.metric("Remake/Remix", snap.counts_by_type.get("REMIX", 0))
-        m3.metric("Cover", snap.counts_by_type.get("COVER", 0))
-        m4.metric("Live", snap.counts_by_type.get("LIVE", 0))
-        m5.metric("Cần review ⚠️", snap.needs_review_count)
+        m1.metric("Original", curr_snap.counts_by_type.get("ORIGINAL", 0))
+        m2.metric("Remake/Remix", curr_snap.counts_by_type.get("REMIX", 0))
+        m3.metric("Cover", curr_snap.counts_by_type.get("COVER", 0))
+        m4.metric("Live", curr_snap.counts_by_type.get("LIVE", 0))
+        m5.metric("Cần review ⚠️", curr_snap.needs_review_count)
 
-        if snap.status == SongTypeJobStatus.FAILED:
-            st.error(f"❌ Tác vụ gặp lỗi: {snap.error_message}")
-        elif snap.status == SongTypeJobStatus.STOPPED:
+        if curr_snap.status == SongTypeJobStatus.FAILED:
+            st.error(f"❌ Tác vụ gặp lỗi: {curr_snap.error_message}")
+        elif curr_snap.status == SongTypeJobStatus.STOPPED:
             st.warning("⏹️ Tác vụ đã được dừng theo yêu cầu. Các kết quả đã xử lý vẫn được giữ lại.")
 
-        if is_running:
+        if curr_running and not hasattr(st, "fragment"):
             time.sleep(0.8)
             st.rerun()
 
         # Khi đã kết thúc / có kết quả
-        if snap.results:
-            if snap.evaluation:
-                _render_evaluation_section(snap.evaluation, snap.results)
+        if curr_snap.results:
+            if curr_snap.evaluation:
+                _render_evaluation_section(curr_snap.evaluation, curr_snap.results)
                 st.divider()
 
             # Nút xuất Excel / CSV
             col_dl1, col_dl2, _ = st.columns([2, 2, 4])
             with col_dl1:
                 xlsx_bytes = _get_cached_song_type_export_bytes(
-                    client, snap.job_id, len(snap.results), "xlsx"
+                    client, curr_snap.job_id, len(curr_snap.results), "xlsx"
                 )
                 if xlsx_bytes:
                     st.download_button(
                         "📥 Tải báo cáo Excel (.xlsx)",
                         data=xlsx_bytes,
-                        file_name=f"song_type_results_{snap.job_id}.xlsx",
+                        file_name=f"song_type_results_{curr_snap.job_id}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         **get_width_kwargs(st.download_button),
                     )
             with col_dl2:
                 csv_bytes = _get_cached_song_type_export_bytes(
-                    client, snap.job_id, len(snap.results), "csv"
+                    client, curr_snap.job_id, len(curr_snap.results), "csv"
                 )
                 if csv_bytes:
                     st.download_button(
                         "📄 Tải báo cáo CSV (.csv)",
                         data=csv_bytes,
-                        file_name=f"song_type_results_{snap.job_id}.csv",
+                        file_name=f"song_type_results_{curr_snap.job_id}.csv",
                         mime="text/csv",
                         **get_width_kwargs(st.download_button),
                     )
@@ -463,13 +472,13 @@ def render_song_type_view(client: BackendClient) -> None:
                 only_wrong = st.checkbox(
                     "Chỉ hiện bài đoán sai ❌",
                     value=False,
-                    disabled=(snap.evaluation is None),
+                    disabled=(curr_snap.evaluation is None),
                     key="song_type_filter_wrong",
                 )
 
             filtered = [
                 r
-                for r in snap.results
+                for r in curr_snap.results
                 if r.song_type.value in filter_type
                 and (not only_review or r.needs_review)
                 and (not only_wrong or r.is_correct is False)
@@ -490,7 +499,7 @@ def render_song_type_view(client: BackendClient) -> None:
                     "Spotify Search": r.spotify_search_url,
                     "Review": "⚠️" if r.needs_review else "",
                 }
-                if snap.evaluation is not None:
+                if curr_snap.evaluation is not None:
                     row["GT"] = r.ground_truth.value if r.ground_truth else ""
                     row["Khớp"] = (
                         "✅" if r.is_correct is True else ("❌" if r.is_correct is False else "")
@@ -511,3 +520,14 @@ def render_song_type_view(client: BackendClient) -> None:
                 },
                 **get_width_kwargs(st.dataframe),
             )
+
+    if snap is not None:
+        if hasattr(st, "fragment") and is_running:
+
+            @st.fragment(run_every="2s")
+            def _song_type_live_fragment():
+                _render_job_status_body()
+
+            _song_type_live_fragment()
+        else:
+            _render_job_status_body()

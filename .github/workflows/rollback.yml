@@ -1,0 +1,48 @@
+name: Manual Rollback (Windows Host)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "GHCR image tag to rollback to (e.g. sha-a1b2c3d4e5f6)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  rollback-windows-host:
+    name: Rollback Production on Windows Host
+    runs-on: [self-hosted, windows]
+    environment: production
+    steps:
+      - name: Checkout deploy script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/deploy.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Execute Rollback via deploy.ps1
+        shell: powershell
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'D:\test\musicidentify' }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Validate tag format to prevent injection or malformed references
+          if ($env:IMAGE_TAG -notmatch '^[a-zA-Z0-9._-]+$') {
+            throw "Invalid image_tag format: $env:IMAGE_TAG"
+          }
+          $repoLower = $env:GITHUB_REPOSITORY.ToLower()
+          $targetImage = "ghcr.io/${repoLower}:$($env:IMAGE_TAG)"
+
+          & "$env:GITHUB_WORKSPACE\scripts\deploy.ps1" `
+            -NewImage $targetImage `
+            -DeployDir $env:DEPLOY_DIR `
+            -GhcrUser $env:GHCR_USER `
+            -GhcrToken $env:GHCR_TOKEN `
+            -SkipRollback

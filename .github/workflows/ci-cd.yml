@@ -1,0 +1,263 @@
+name: CI/CD DevSecOps Pipeline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Least privilege by default; jobs elevate only what they strictly need.
+permissions:
+  contents: read
+
+# Cancel superseded runs on PRs, but never cancel an in-flight main deployment.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  # ============================================================================
+  # 1. QUALITY GATES: Lint, Format & Static Type Check (GitHub-Hosted)
+  # ============================================================================
+  lint-and-typecheck:
+    name: Lint (Ruff) & Typecheck (Pyright)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync project & dev dependencies
+        run: uv sync --frozen
+
+      - name: Ruff lint check
+        run: uv run ruff check backend frontend tests main.py
+
+      - name: Ruff format check
+        run: uv run ruff format --check backend frontend tests main.py
+
+      - name: Pyright type check
+        run: uv run pyright
+
+  # ============================================================================
+  # 2. SECURITY GATES: Secret Scanning, SAST & Dependency Audit (GitHub-Hosted)
+  # ============================================================================
+  security-code-scan:
+    name: Security (Gitleaks, Bandit, pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret Scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync project & dev dependencies
+        run: uv sync --frozen
+
+      - name: SAST - Bandit (Python Security Analysis)
+        run: uv run bandit -r backend frontend main.py -ll -ii
+
+      - name: SCA - pip-audit (Dependency CVE Audit)
+        run: uv run pip-audit --strict --desc
+
+  # ============================================================================
+  # 3. AUTOMATED TESTS: Unit & Integration Tests (GitHub-Hosted)
+  # ============================================================================
+  test:
+    name: Automated Tests (Pytest + Coverage)
+    runs-on: ubuntu-latest
+    needs: [lint-and-typecheck]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system audio libraries (FFmpeg & libsndfile)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync project & dev dependencies
+        run: uv sync --frozen
+
+      - name: Run Pytest with Coverage
+        env:
+          GEMINI_API_KEY_1: "ci-dummy-key"
+          ENVIRONMENT: "test"
+        run: |
+          uv run pytest tests/ \
+            --cov=backend \
+            --cov-report=term-missing \
+            --cov-report=xml \
+            --junitxml=pytest-report.xml
+
+      - name: Upload test & coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            pytest-report.xml
+            coverage.xml
+
+  # ============================================================================
+  # 4. CONTAINER BUILD, TRIVY SCAN, SMOKE TEST & PUSH TO GHCR (GitHub-Hosted)
+  # ============================================================================
+  build-and-scan-image:
+    name: Build, Trivy Scan, Smoke Test & Push GHCR
+    runs-on: ubuntu-latest
+    needs: [lint-and-typecheck, security-code-scan, test]
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    outputs:
+      image_ref: ${{ steps.image-ref.outputs.ref }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR image reference
+        id: image-ref
+        run: |
+          REPO_LOWER=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA="${GITHUB_SHA::12}"
+          echo "repo=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "ref=${REGISTRY}/${REPO_LOWER}:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image locally for scanning & smoke tests
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: musicidentify:ci-test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Container Security Scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: musicidentify:ci-test
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Container Smoke Test (FastAPI :8000 & Streamlit :8501)
+        run: |
+          docker run -d --name smoke-api -p 8000:8000 \
+            -e GEMINI_API_KEY_1=ci-dummy-key \
+            musicidentify:ci-test \
+            uvicorn backend.api.app:app --host 0.0.0.0 --port 8000
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/health; then
+              echo "FastAPI smoke test passed!"
+              break
+            fi
+            sleep 2
+            if [ "$i" -eq 20 ]; then
+              docker logs smoke-api
+              exit 1
+            fi
+          done
+          docker rm -f smoke-api
+
+          docker run -d --name smoke-web -p 8501:8501 \
+            -e GEMINI_API_KEY_1=ci-dummy-key \
+            musicidentify:ci-test
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8501/_stcore/health; then
+              echo "Streamlit smoke test passed!"
+              break
+            fi
+            sleep 2
+            if [ "$i" -eq 20 ]; then
+              docker logs smoke-web
+              exit 1
+            fi
+          done
+          docker rm -f smoke-web
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push verified image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.image-ref.outputs.ref }}
+            ${{ env.REGISTRY }}/${{ steps.image-ref.outputs.repo }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ============================================================================
+  # 5. CONTINUOUS DEPLOYMENT (Windows Self-Hosted Runner + Docker Compose)
+  # SECURITY: Runs ONLY on push to main, NEVER on pull_request.
+  # ============================================================================
+  deploy-windows-host:
+    name: Deploy to Windows Host (Docker Compose + Cloudflare Tunnel)
+    runs-on: [self-hosted, windows]
+    needs: [build-and-scan-image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout deployment files
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            docker-compose.yml
+            scripts/deploy.ps1
+          sparse-checkout-cone-mode: false
+
+      - name: Deploy web, api & cloudflared with Healthcheck & Auto-Rollback
+        shell: powershell
+        env:
+          NEW_IMAGE: ${{ needs.build-and-scan-image.outputs.image_ref }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'D:\test\musicidentify' }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          & "$env:GITHUB_WORKSPACE\scripts\deploy.ps1" `
+            -NewImage $env:NEW_IMAGE `
+            -DeployDir $env:DEPLOY_DIR `
+            -ComposeSource "$env:GITHUB_WORKSPACE\docker-compose.yml" `
+            -GhcrUser $env:GHCR_USER `
+            -GhcrToken $env:GHCR_TOKEN

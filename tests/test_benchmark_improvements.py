@@ -182,8 +182,8 @@ class TestBenchmarkAccuracyImprovements(unittest.TestCase):
     def test_system_instruction_broad_ai_and_hpss_rules(self) -> None:
         """System instruction phải chứa quy tắc Broad AI, bóc tách HPSS và phân biệt Auto-Tune."""
         self.assertIn("HYBRID_AI", SYSTEM_INSTRUCTION)
-        self.assertIn("[HYBRID AI]: Thành phần Vocal", SYSTEM_INSTRUCTION)
-        self.assertIn("Tier 2: Harmonic Vocal", SYSTEM_INSTRUCTION)
+        self.assertIn("Case 4 (AI Voice Clone", SYSTEM_INSTRUCTION)
+        self.assertIn("Tier 2 spectrogram", SYSTEM_INSTRUCTION)
         self.assertIn("Melodyne", SYSTEM_INSTRUCTION)
         self.assertIn("Auto-Tune", SYSTEM_INSTRUCTION)
 

@@ -123,15 +123,19 @@ class TestSpotifyBatchSearch(unittest.TestCase):
         self.assertEqual(queries[1]["query"], "Waiting For You")
         self.assertEqual(queries[1]["artist"], "MONO")
         # Bảo toàn 100% cột ban đầu
-        self.assertListEqual(list(returned_df.columns), ["Mã bài hát", "Tên bản ghi", "Ca sĩ", "Ghi chú"])
+        self.assertListEqual(
+            list(returned_df.columns), ["Mã bài hát", "Tên bản ghi", "Ca sĩ", "Ghi chú"]
+        )
 
     def test_export_spotify_batch_report_xlsx_and_csv(self) -> None:
         """Kiểm tra xuất báo cáo batch Spotify ra Excel và CSV giữ nguyên cột gốc."""
-        original_df = pd.DataFrame({
-            "Mã ID": ["ID_101", "ID_102"],
-            "Tên bài": ["Bài Hát 1", "Bài Hát 2"],
-            "Nhạc sĩ": ["NS A", "NS B"],
-        })
+        original_df = pd.DataFrame(
+            {
+                "Mã ID": ["ID_101", "ID_102"],
+                "Tên bài": ["Bài Hát 1", "Bài Hát 2"],
+                "Nhạc sĩ": ["NS A", "NS B"],
+            }
+        )
 
         results = [
             {
@@ -173,7 +177,9 @@ class TestSpotifyBatchSearch(unittest.TestCase):
         ]
 
         # 1. Xuất file Excel (.xlsx)
-        xlsx_bytes = self.report_service.export_spotify_batch_report(original_df, results, format="xlsx")
+        xlsx_bytes = self.report_service.export_spotify_batch_report(
+            original_df, results, format="xlsx"
+        )
         self.assertIsInstance(xlsx_bytes, bytes)
         self.assertGreater(len(xlsx_bytes), 0)
 
@@ -198,7 +204,9 @@ class TestSpotifyBatchSearch(unittest.TestCase):
         self.assertEqual(read_df.iloc[1]["Link Spotify"], "")
 
         # 2. Xuất file CSV
-        csv_bytes = self.report_service.export_spotify_batch_report(original_df, results, format="csv")
+        csv_bytes = self.report_service.export_spotify_batch_report(
+            original_df, results, format="csv"
+        )
         self.assertIsInstance(csv_bytes, bytes)
         self.assertGreater(len(csv_bytes), 0)
         # Đảm bảo có UTF-8 BOM

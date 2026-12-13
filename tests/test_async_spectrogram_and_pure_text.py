@@ -2,7 +2,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from backend.core.config import ATTACH_SPECTROGRAM_TO_LLM
 from backend.core.container import get_container
 from backend.core.models.entities import (
     AcousticMetrics,
@@ -11,6 +10,7 @@ from backend.core.models.entities import (
     TrackItem,
     VerdictType,
 )
+
 # from backend.services.local_llm_classifier_service import LocalLLMClassifierService
 
 

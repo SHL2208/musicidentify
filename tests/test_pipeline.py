@@ -86,6 +86,8 @@ def test_signal_analyzer():
     sf.write(str(temp_wav), stereo, sr)
 
     metrics, spec_path = SignalAnalyzer.analyze_audio(temp_wav)
+    if hasattr(spec_path, "result"):
+        spec_path = spec_path.result(timeout=15)
     print(f"Sample Rate: {metrics.sample_rate} Hz")
     print(f"Duration: {metrics.duration_sec} s")
     print(f"Spectral Rolloff 95%: {metrics.spectral_rolloff_95_hz:.0f} Hz")

@@ -10,9 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from backend.core.models.entities import AcousticMetrics, InputType, TrackItem, VerdictType
+from backend.core.models.entities import InputType, TrackItem, VerdictType
 from backend.services.audio_engine_service import AudioEngineService
-from backend.services.detection_service import DetectionService
 from backend.services.signal_analyzer_service import SignalAnalyzerService
 from backend.services.work_type_resolver import (
     WorkType,
@@ -63,9 +62,7 @@ class TestBenchmarkCoreAccuracyFixes(unittest.TestCase):
 
     def test_catalog_ai_artist_detection(self) -> None:
         """Kiểm tra các nghệ sĩ AI ảo trong catalog được phát hiện chính xác."""
-        analyzer = SignalAnalyzerService(
-            fakeprint_detector=MagicMock(), storage_repo=MagicMock()
-        )
+        analyzer = SignalAnalyzerService(fakeprint_detector=MagicMock(), storage_repo=MagicMock())
         ai_test_artists = [
             "Lil Pang Wag",
             "Mokai Tunr",
@@ -84,9 +81,7 @@ class TestBenchmarkCoreAccuracyFixes(unittest.TestCase):
 
     def test_verified_human_artists_protected_from_ai_verdict(self) -> None:
         """Kiểm tra ca sĩ người thật (Bảo Thạch, 2Can, Chí Thành Danh...) được bảo vệ."""
-        analyzer = SignalAnalyzerService(
-            fakeprint_detector=MagicMock(), storage_repo=MagicMock()
-        )
+        analyzer = SignalAnalyzerService(fakeprint_detector=MagicMock(), storage_repo=MagicMock())
         human_test_artists = [
             "Chí Thành Danh",
             "Bảo Thạch",
@@ -142,7 +137,9 @@ class TestBenchmarkCoreAccuracyFixes(unittest.TestCase):
                     spotify_called = any(
                         "spotify.com" in call.args[0] for call in mock_dl.call_args_list
                     )
-                    self.assertFalse(spotify_called, "Tuyệt đối không được gọi yt-dlp tải trực tiếp Spotify DRM!")
+                    self.assertFalse(
+                        spotify_called, "Tuyệt đối không được gọi yt-dlp tải trực tiếp Spotify DRM!"
+                    )
                     # Chỉ tải 1 lần từ YouTube
                     self.assertEqual(len(mock_dl.call_args_list), 1)
                     self.assertIn("youtube.com", mock_dl.call_args_list[0].args[0])

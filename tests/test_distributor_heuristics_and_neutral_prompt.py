@@ -127,7 +127,7 @@ class TestDistributorHeuristicsAndNeutralPrompt(unittest.TestCase):
         mock_client = MagicMock()
         # Lần 1 ném 503, lần 2 thành công
         success_response = MagicMock()
-        success_response.text = '{"is_ai": false, "verdict_type": "PROCESSED_HUMAN", "confidence_score": 0.9, "reasons": ["Human vocal"], "detailed_explanation": "Natural"}'
+        success_response.text = '{"is_ai": false, "vocal_ai_score": 2, "beat_ai_score": 2, "verdict_type": "PROCESSED_HUMAN", "confidence_score": 0.9, "reasons": ["Human vocal"], "detailed_explanation": "Natural"}'
         mock_client.models.generate_content.side_effect = [
             Exception("503 UNAVAILABLE: This model is currently experiencing high demand"),
             success_response,

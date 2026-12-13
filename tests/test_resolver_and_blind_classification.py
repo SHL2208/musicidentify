@@ -82,7 +82,8 @@ class TestResolverAndBlindClassification(unittest.TestCase):
         mock_search_yt: MagicMock,
         mock_search_zing: MagicMock,
     ) -> None:
-        """Hệ thống PHẢI ưu tiên tìm và lấy nguồn Zing MP3 nếu có bài chuẩn và không phải VIP."""
+        """Hệ thống PHẢI fallback sang Zing MP3 khi YouTube không khớp và Zing có bản Free chuẩn."""
+        mock_search_yt.return_value = (None, None, None, False, 0.0)
         # Giả lập Zing MP3 có bài chuẩn 'Ly Cà Phê Đắng' của 'Anh Vũ' (Free, status: 1)
         mock_search_zing.return_value = {
             "title": "Ly Cà Phê Đắng",
@@ -93,13 +94,12 @@ class TestResolverAndBlindClassification(unittest.TestCase):
             "match_score": 0.95,
         }
 
-        track = self.resolver.resolve_track("Ly Cà Phê Đắng", artist="Anh Vũ")
+        track = self.resolver.resolve_track("Ly Cà Phê Đắng", artist="Anh Vũ", enable_spotify=False)
 
         self.assertEqual(track.platform, "zingmp3")
         self.assertEqual(track.resolved_url, "https://zingmp3.vn/bai-hat/Z9U0W99B.html")
         self.assertTrue(track.is_verified_match)
-        # Vì Zing MP3 đã khớp chuẩn, không được phép gọi search_youtube
-        mock_search_yt.assert_not_called()
+        mock_search_zing.assert_called_once()
 
     def test_clean_forensic_metadata_strips_misleading_distributor_claims(self) -> None:
         """Hàm clean_forensic_metadata PHẢI gọt sạch các mác Topic, Hãng đĩa và Composer tự xưng."""

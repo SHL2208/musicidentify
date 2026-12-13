@@ -114,8 +114,9 @@ class TestOptimizationsAndHygiene(unittest.TestCase):
         finally:
             if test_file.exists():
                 test_file.unlink(missing_ok=True)
-            if img_path and Path(img_path).exists():
-                Path(img_path).unlink(missing_ok=True)
+            resolved_img = img_path.result(timeout=15) if hasattr(img_path, "result") else img_path
+            if resolved_img and Path(resolved_img).exists():
+                Path(resolved_img).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

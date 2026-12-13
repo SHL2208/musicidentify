@@ -27,7 +27,7 @@ class MockSpotifyService(ISpotifyService):
                 "artist": artist or "Nghệ Sĩ Gốc",
                 "album": "Album Chính Thức",
                 "release_date": "2024-01-01",
-                "spotify_url": f"https://open.spotify.com/track/mock_id_999",
+                "spotify_url": "https://open.spotify.com/track/mock_id_999",
                 "embed_url": "https://open.spotify.com/embed/track/mock_id_999",
                 "preview_url": "https://p.scdn.co/preview.mp3",
                 "cover_url": "https://i.scdn.co/cover.jpg",
@@ -97,7 +97,10 @@ class TestSpotifyResolverIntegration(unittest.TestCase):
     def test_detection_service_auto_enriches_spotify_url(self) -> None:
         """Kiểm tra DetectionService tự động tìm link Spotify cho bài hát và gán vào DetectionResult."""
         mock_audio_engine = MagicMock()
-        mock_audio_engine.process_track_audio.return_value = (None, {"title": "Bài Ca Kỷ Niệm", "artist": "Ca Sĩ Test"})
+        mock_audio_engine.process_track_audio.return_value = (
+            None,
+            {"title": "Bài Ca Kỷ Niệm", "artist": "Ca Sĩ Test"},
+        )
         mock_signal_analyzer = MagicMock()
         mock_signal_analyzer.check_heuristics.return_value = None
         mock_signal_analyzer.analyze.return_value = None
@@ -136,7 +139,11 @@ class TestSpotifyResolverIntegration(unittest.TestCase):
         mock_classifier.classify.return_value = mock_res
         mock_signal_analyzer.analyze.return_value = None
 
-        with patch.object(detection_service, "_apply_cross_validation_safeguard", side_effect=lambda r, *args, **kwargs: r):
+        with patch.object(
+            detection_service,
+            "_apply_cross_validation_safeguard",
+            side_effect=lambda r, *args, **kwargs: r,
+        ):
             result = detection_service.detect_single(track)
 
         self.assertIsNotNone(result.spotify_url)

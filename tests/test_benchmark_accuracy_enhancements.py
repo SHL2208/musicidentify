@@ -1,9 +1,6 @@
 import unittest
-from backend.core.config import (
-    OPUS_STREAMING_FAKEPRINT_MIN,
-    OPUS_STREAMING_RIGIDITY_MIN,
-    OPUS_STREAMING_STEM_BLEED_MIN,
-)
+from unittest.mock import MagicMock
+
 from backend.core.models.entities import (
     AcousticMetrics,
     DetectionResult,
@@ -13,7 +10,6 @@ from backend.core.models.entities import (
     WorkType,
 )
 from backend.services.detection_service import DetectionService
-from unittest.mock import MagicMock
 from backend.services.gemini_classifier_service import (
     GeminiResponseSchemaEn,
     GeminiResponseSchemaVi,
@@ -77,8 +73,8 @@ class TestBenchmarkAccuracyEnhancements(unittest.TestCase):
             spectral_rolloff_95_hz=14000.0,
             spectral_rolloff_85_hz=10000.0,
             pitch_rigidity_ratio=0.44,  # >= 0.42
-            stem_bleed_score=0.28,      # >= 0.26
-            fakeprint_score=0.25,       # >= 0.22
+            stem_bleed_score=0.28,  # >= 0.26
+            fakeprint_score=0.25,  # >= 0.22
             stereo_correlation=0.70,
             harmonic_ratio=0.75,
             compression_source="Lossy Streaming (Opus/AAC)",

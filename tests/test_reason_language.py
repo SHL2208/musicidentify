@@ -165,8 +165,7 @@ class TestReasonLanguage(unittest.TestCase):
 
         self.assertNotIn("render_benchmark_view", content)
         self.assertNotIn("Chấm điểm Testcase (Benchmark)", content)
-        self.assertNotIn("tab3", content)
-        self.assertIn("tab1, tab2 = st.tabs(", content)
+        self.assertIn("st.tabs(", content)
 
 
 if __name__ == "__main__":

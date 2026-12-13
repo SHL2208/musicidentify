@@ -38,7 +38,9 @@ class TestMultiSegmentAdaptiveSlicing(unittest.TestCase):
         self.audio_engine = AudioEngineService(
             storage_repo=self.storage_repo, ffmpeg_path=get_ffmpeg_binary()
         )
-        self.classifier = GeminiClassifierService(api_key="mock_key", model_name="gemini-3.5-flash-lite")
+        self.classifier = GeminiClassifierService(
+            api_key="mock_key", model_name="gemini-3.5-flash-lite"
+        )
 
     def tearDown(self) -> None:
         shutil.rmtree(self.temp_dir, ignore_errors=True)
@@ -112,16 +114,18 @@ class TestMultiSegmentAdaptiveSlicing(unittest.TestCase):
 
         mock_client = MagicMock()
         mock_response = MagicMock()
-        mock_response.text = json.dumps({
-            "is_ai": False,
-            "verdict_type": "CONFIRMED_HUMAN",
-            "confidence_score": 0.95,
-            "suspected_engine": "None",
-            "reasons": ["[BẢO VỆ NHẠC NGƯỜI]: Giọng hát mộc tự nhiên trên cả 3 phân đoạn."],
-            "detailed_explanation": "Thẩm định 36s cho thấy cấu trúc phòng thu thật.",
-            "work_type": "ORIGINAL",
-            "is_cover": False
-        })
+        mock_response.text = json.dumps(
+            {
+                "is_ai": False,
+                "verdict_type": "CONFIRMED_HUMAN",
+                "confidence_score": 0.95,
+                "suspected_engine": "None",
+                "reasons": ["[BẢO VỆ NHẠC NGƯỜI]: Giọng hát mộc tự nhiên trên cả 3 phân đoạn."],
+                "detailed_explanation": "Thẩm định 36s cho thấy cấu trúc phòng thu thật.",
+                "work_type": "ORIGINAL",
+                "is_cover": False,
+            }
+        )
 
         def fake_generate_content(model, contents, config):
             captured_contents.extend(contents)
@@ -135,13 +139,17 @@ class TestMultiSegmentAdaptiveSlicing(unittest.TestCase):
                 track_title="Test 36s Track",
                 audio_path=audio_file,
                 spectrogram_path=None,
-                metrics=None
+                metrics=None,
             )
 
         self.assertIsNotNone(res)
         self.assertEqual(res.verdict_label, "CONFIRMED HUMAN (Người làm)")
         # Kiểm tra payload chứa Part audio và dung lượng Part audio tương ứng file MP3 36s (> 500KB)
-        audio_parts = [p for p in captured_contents if hasattr(p, "inline_data") and "audio" in getattr(p.inline_data, "mime_type", "")]
+        audio_parts = [
+            p
+            for p in captured_contents
+            if hasattr(p, "inline_data") and "audio" in getattr(p.inline_data, "mime_type", "")
+        ]
         self.assertTrue(len(audio_parts) > 0)
         data_len = len(audio_parts[0].inline_data.data)
         # 36s MP3 ở 160kbps ~ 700KB, trong khi nếu bị chặt về 18s chỉ ~350KB

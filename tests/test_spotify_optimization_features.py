@@ -72,8 +72,12 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
             }
         ]
         with patch.object(self.service, "search_tracks", return_value=mock_candidates):
-            result = self.service.find_best_match("Một Khúc Tâm Tình Của Người Hà Tĩnh", artist="Thu Hiền")
-            self.assertIsNone(result, "Phải trả về None khi điểm so khớp quá thấp, không được lấy candidates[0]!")
+            result = self.service.find_best_match(
+                "Một Khúc Tâm Tình Của Người Hà Tĩnh", artist="Thu Hiền"
+            )
+            self.assertIsNone(
+                result, "Phải trả về None khi điểm so khớp quá thấp, không được lấy candidates[0]!"
+            )
 
     def test_find_best_match_rejects_short_substring_trap(self) -> None:
         """(A2) Tên bài quá ngắn không được nhận điểm substring vào bài dài không liên quan."""
@@ -91,7 +95,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
         with patch.object(self.service, "search_tracks", return_value=mock_candidates):
             # Target chỉ là "Anh", không được phép match vào "Anh Nhớ Em Nhiều Lắm"
             result = self.service.find_best_match("Anh")
-            self.assertIsNone(result, "Từ 1 chữ 'Anh' không được phép match vào 'Anh Nhớ Em Nhiều Lắm'!")
+            self.assertIsNone(
+                result, "Từ 1 chữ 'Anh' không được phép match vào 'Anh Nhớ Em Nhiều Lắm'!"
+            )
 
     def test_find_best_match_rejects_wrong_artist(self) -> None:
         """(A2) Đúng tên bài nhưng hoàn toàn sai ca sĩ phải bị từ chối."""
@@ -107,7 +113,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
             }
         ]
         with patch.object(self.service, "search_tracks", return_value=mock_candidates):
-            result = self.service.find_best_match("Đừng Làm Trái Tim Anh Đau", artist="Sơn Tùng M-TP")
+            result = self.service.find_best_match(
+                "Đừng Làm Trái Tim Anh Đau", artist="Sơn Tùng M-TP"
+            )
             self.assertIsNone(result, "Sai ca sĩ mục tiêu thì phải từ chối!")
 
     def test_find_best_match_accepts_valid_match(self) -> None:
@@ -124,7 +132,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
             }
         ]
         with patch.object(self.service, "search_tracks", return_value=mock_candidates):
-            result = self.service.find_best_match("Đừng Làm Trái Tim Anh Đau", artist="Sơn Tùng M-TP")
+            result = self.service.find_best_match(
+                "Đừng Làm Trái Tim Anh Đau", artist="Sơn Tùng M-TP"
+            )
             self.assertIsNotNone(result)
             self.assertEqual(result["id"], "correct_track")
             self.assertGreaterEqual(result["match_score"], 0.70)
@@ -248,7 +258,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
                 "spotify_url": "https://open.spotify.com/track/ntcc_1",
             }
         ]
-        with patch.object(self.service, "search_tracks", side_effect=[unrelated, target]) as mock_search:
+        with patch.object(
+            self.service, "search_tracks", side_effect=[unrelated, target]
+        ) as mock_search:
             res = self.service.find_best_match("nâng tầm cuộc chơi gió và cò")
             self.assertIsNone(res)
             self.assertEqual(mock_search.call_count, 1)
@@ -425,7 +437,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
             "artist": "Tăng Duy Tân",
             "spotify_url": "https://open.spotify.com/track/track_abc",
         }
-        self.cache_service.set("Cắt Đôi Nỗi Sầu", artist="Tăng Duy Tân", data=mock_data, is_found=True)
+        self.cache_service.set(
+            "Cắt Đôi Nỗi Sầu", artist="Tăng Duy Tân", data=mock_data, is_found=True
+        )
 
         is_hit, hit_data = self.cache_service.get("Cắt Đôi Nỗi Sầu", artist="Tăng Duy Tân")
         self.assertTrue(is_hit)
@@ -514,7 +528,7 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
         from backend.services.detection_service import DetectionService
 
         mock_spotify = MagicMock()
-        detection_service = DetectionService(
+        _ = DetectionService(
             audio_engine=MagicMock(),
             signal_analyzer=MagicMock(),
             classifier=MagicMock(),
@@ -530,7 +544,7 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
             track_title="Test Song",
             artist="Test Artist",
             spotify_searched=True,  # Đã tìm kiếm trước đó
-            spotify_url=None,       # Không có bài trên Spotify
+            spotify_url=None,  # Không có bài trên Spotify
         )
 
         # Kiểm tra logic bảo vệ: nếu spotify_searched=True thì không gọi find_best_match
@@ -664,7 +678,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
             }
         ]
         with patch.object(self.service, "search_tracks", return_value=cand_inst) as mock_search:
-            res = self.service.find_best_match("Trữ tình vũ trường (Không lời)", artist="By Văn Hải")
+            res = self.service.find_best_match(
+                "Trữ tình vũ trường (Không lời)", artist="By Văn Hải"
+            )
             self.assertIsNotNone(res)
             self.assertEqual(res["id"], "khong_loi")
             self.assertEqual(mock_search.call_args.kwargs.get("artist"), "Văn Hải")
@@ -682,7 +698,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
             }
         ]
         with patch.object(self.service, "search_tracks", return_value=cand_speedup):
-            res = self.service.find_best_match("Vạn Lần (Ver 2) (Speedup)", artist="1 9 6 7, Quanvrox")
+            res = self.service.find_best_match(
+                "Vạn Lần (Ver 2) (Speedup)", artist="1 9 6 7, Quanvrox"
+            )
             self.assertIsNotNone(res)
             self.assertEqual(res["id"], "sped_up")
 
@@ -698,7 +716,9 @@ class TestSpotifyOptimizationFeatures(unittest.TestCase):
                 "spotify_url": "https://open.spotify.com/track/huy_pt",
             }
         ]
-        with patch.object(self.service, "search_tracks", return_value=cand_remix_channel) as mock_search:
+        with patch.object(
+            self.service, "search_tracks", return_value=cand_remix_channel
+        ) as mock_search:
             res = self.service.find_best_match(
                 "Chuyện Cũ Bỏ Qua (Huy PT Remix)",
                 artist="Yến Nhi, Huy PT, Mimilee, Kiyoshi Phan Music",

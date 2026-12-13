@@ -40,7 +40,9 @@ class TestSpotifyService(unittest.TestCase):
         for u in valid_urls:
             self.assertTrue(SpotifyService.is_spotify_url(u), f"Phải nhận diện là Spotify URL: {u}")
         for u in invalid_urls:
-            self.assertFalse(SpotifyService.is_spotify_url(u), f"Không được nhận diện là Spotify: {u}")
+            self.assertFalse(
+                SpotifyService.is_spotify_url(u), f"Không được nhận diện là Spotify: {u}"
+            )
 
     def test_parse_track_item(self) -> None:
         """Kiểm tra hàm chuẩn hóa dữ liệu track từ Spotify Web API."""
@@ -77,7 +79,9 @@ class TestSpotifyService(unittest.TestCase):
     @patch("urllib.request.urlopen")
     def test_get_access_token_success(self, mock_urlopen: MagicMock) -> None:
         """Kiểm tra lấy token thành công qua Client Credentials Flow."""
-        token_response_payload = json.dumps({"access_token": "mock_token_abc_123", "expires_in": 3600}).encode("utf-8")
+        token_response_payload = json.dumps(
+            {"access_token": "mock_token_abc_123", "expires_in": 3600}
+        ).encode("utf-8")
         mock_urlopen.return_value.__enter__.return_value = BytesIO(token_response_payload)
 
         token = self.service._get_access_token()
@@ -106,7 +110,9 @@ class TestSpotifyService(unittest.TestCase):
                 ]
             }
         }
-        mock_urlopen.return_value.__enter__.return_value = BytesIO(json.dumps(mock_search_data).encode("utf-8"))
+        mock_urlopen.return_value.__enter__.return_value = BytesIO(
+            json.dumps(mock_search_data).encode("utf-8")
+        )
 
         results = self.service.search_tracks(query="Nơi Này Có Anh", artist="Sơn Tùng M-TP")
         self.assertEqual(len(results), 1)
@@ -169,7 +175,9 @@ class TestSpotifyService(unittest.TestCase):
         self.assertFalse(self.service._quota_exceeded)
 
         # Giả lập phản hồi 429 từ Spotify API
-        err_fp = BytesIO(b'{"error":{"status":429,"message":"Too many requuests","reason":"QUOTA_EXCEEDED"}}')
+        err_fp = BytesIO(
+            b'{"error":{"status":429,"message":"Too many requuests","reason":"QUOTA_EXCEEDED"}}'
+        )
         http_429_err = urllib.error.HTTPError(
             url="https://api.spotify.com/v1/search",
             code=429,

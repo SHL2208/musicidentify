@@ -17,9 +17,7 @@ class _FakeSpotifyService(ISpotifyService):
     def __init__(self, delay_per_track: float = 0.0):
         self.delay_per_track = delay_per_track
 
-    def search_tracks(
-        self, query: str, artist: str = "", limit: int = 5
-    ) -> list[dict[str, Any]]:
+    def search_tracks(self, query: str, artist: str = "", limit: int = 5) -> list[dict[str, Any]]:
         return []
 
     def get_track_by_url(self, url: str) -> dict[str, Any] | None:

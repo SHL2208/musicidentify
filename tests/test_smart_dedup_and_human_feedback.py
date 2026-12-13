@@ -213,6 +213,11 @@ class TestSmartDedupAndHumanFeedback(unittest.TestCase):
         """Kiểm tra khi UPLOAD_AUDIO_SAMPLES_TO_CLOUD = False, không tải file WAV lên Supabase Storage và xóa file tạm."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
+            mock_session = MagicMock()
+            mock_session.query.return_value.filter_by.return_value.first.return_value = None
+            mock_session_cm = MagicMock()
+            mock_session_cm.__enter__.return_value = mock_session
+            mock_session_cm.__exit__.return_value = False
             with (
                 patch(
                     "backend.repositories.database_track_repository.UPLOAD_AUDIO_SAMPLES_TO_CLOUD",
@@ -223,6 +228,10 @@ class TestSmartDedupAndHumanFeedback(unittest.TestCase):
                     True,
                 ),
                 patch("backend.repositories.database_track_repository.TEMP_DIR", tmp_path),
+                patch(
+                    "backend.repositories.database_track_repository.get_db_session",
+                    return_value=mock_session_cm,
+                ),
             ):
                 repo = DatabaseTrackRepository()
                 mock_storage = MagicMock()

@@ -3,7 +3,7 @@
 # ==============================================================================
 
 # Stage 1: Get official Deno standalone binary (for yt-dlp JavaScript challenges)
-FROM denoland/deno:bin AS deno-bin
+FROM denoland/deno:bin-2.2.4 AS deno-bin
 
 # Stage 2: Final runtime container
 FROM python:3.11-slim-bookworm
@@ -12,8 +12,8 @@ FROM python:3.11-slim-bookworm
 LABEL maintainer="AI Music Detector Team"
 LABEL description="AI Music Detector Agent - Forensic Audio Analysis & Multi-tier AI Classification"
 
-# Install official uv binary from Astral
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+# Install pinned official uv binary from Astral
+COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /uvx /bin/
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
@@ -57,8 +57,13 @@ COPY scripts/ ./scripts/
 COPY data/catalogs/ ./data/catalogs/
 COPY *.py ./
 
-# Ensure data directories exist for runtime caches and outputs
-RUN mkdir -p /app/data/temp /app/data/outputs /app/data/audio_cache /app/data/catalogs
+# Ensure data directories exist for runtime caches and outputs, then drop root privileges
+RUN mkdir -p /app/data/temp /app/data/outputs /app/data/audio_cache /app/data/catalogs \
+    && groupadd --system appuser \
+    && useradd --system --gid appuser --create-home appuser \
+    && chown -R appuser:appuser /app
+
+USER appuser
 
 # Expose Streamlit (8501) and FastAPI (8000)
 EXPOSE 8501 8000

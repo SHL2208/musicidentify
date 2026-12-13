@@ -29,8 +29,10 @@ wheels/
 venv/
 ENV/
 
-# Data folder
-data/
+# Data folder (chỉ giữ lại offline catalog snapshot để Docker build & CI test chạy được)
+data/*
+!data/catalogs/
+!data/catalogs/catalog_snapshot.json
 
 #document folder
 document/

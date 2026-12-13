@@ -6,7 +6,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: musicidentify:latest
+    image: ${APP_IMAGE:-musicidentify:latest}
     container_name: musicidentify-web
     command: ["streamlit", "run", "frontend/app.py", "--server.port=8501", "--server.address=0.0.0.0"]
     ports:
@@ -37,7 +37,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: musicidentify:latest
+    image: ${APP_IMAGE:-musicidentify:latest}
     container_name: musicidentify-api
     command: ["uvicorn", "backend.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:

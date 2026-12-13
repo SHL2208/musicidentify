@@ -19,7 +19,7 @@ jobs:
     environment: production
     steps:
       - name: Checkout deploy script
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           sparse-checkout: |
             scripts/deploy.ps1

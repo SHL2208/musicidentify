@@ -18,8 +18,6 @@ from ..core.config import (
     ATTACH_SPECTROGRAM_TO_LLM,
     DEFAULT_GEMINI_MODEL,
     ENABLE_CASCADED_EVALUATION,
-    FLASH_LITE_CHORUS_DURATION_SEC,
-    FLASH_LITE_CHORUS_START_SEC,
     GEMINI_API_KEYS,
     GEMINI_FALLBACK_MODELS,
     get_ffmpeg_binary,
@@ -706,7 +704,6 @@ Phản hồi nghiêm ngặt theo đúng cấu trúc JSON đã định nghĩa."""
                     print(f"[GeminiClassifierService] Không thể đính kèm ảnh phổ: {upload_err}")
 
         if needs_deep_audio:
-
             compressed_audio: Path | None = None
             if audio_path and Path(audio_path).exists():
                 raw_p = Path(audio_path)

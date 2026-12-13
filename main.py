@@ -11,10 +11,12 @@ if str(root_dir) not in sys.path:
 # Đảm bảo in tiếng Việt mượt mà trên console Windows
 if sys.platform == "win32":
     try:
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8")
-        if hasattr(sys.stderr, "reconfigure"):
-            sys.stderr.reconfigure(encoding="utf-8")
+        stdout_reconfigure = getattr(sys.stdout, "reconfigure", None)
+        if callable(stdout_reconfigure):
+            stdout_reconfigure(encoding="utf-8")
+        stderr_reconfigure = getattr(sys.stderr, "reconfigure", None)
+        if callable(stderr_reconfigure):
+            stderr_reconfigure(encoding="utf-8")
     except Exception:
         pass
 

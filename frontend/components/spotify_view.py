@@ -1,7 +1,3 @@
-import re
-import time
-import urllib.parse
-from pathlib import Path
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -115,9 +111,7 @@ def render_spotify_view(client: BackendClient):
                 popularity = item.get("popularity", 0)
 
                 dur_sec = item.get("duration_sec", 0.0)
-                dur_text = (
-                    f"{int(dur_sec // 60)}m {int(dur_sec % 60):02d}s" if dur_sec > 0 else "-"
-                )
+                dur_text = f"{int(dur_sec // 60)}m {int(dur_sec % 60):02d}s" if dur_sec > 0 else "-"
 
                 with st.container():
                     col_art, col_info, col_actions = st.columns([1.5, 5, 3.5])
@@ -172,9 +166,7 @@ def render_spotify_view(client: BackendClient):
                             if detect_btn:
                                 target_q = spotify_url or f"{track_title} {artist}".strip()
                                 st.session_state["single_query_input"] = target_q
-                                with st.spinner(
-                                    f"Đang thẩm định bài '{track_title}' bằng AI..."
-                                ):
+                                with st.spinner(f"Đang thẩm định bài '{track_title}' bằng AI..."):
                                     try:
                                         req_lang = st.session_state.get("reason_language", "vi")
                                         res = client.detect_single_track(
@@ -183,12 +175,10 @@ def render_spotify_view(client: BackendClient):
                                             language=req_lang,
                                         )
                                         st.session_state.single_result = res
-                                        st.toast(
-                                            f"✅ Đã giám định xong: {track_title}!", icon="🎉"
-                                        )
+                                        st.toast(f"✅ Đã giám định xong: {track_title}!", icon="🎉")
                                         st.info(
                                             f"🎉 **Đã hoàn thành giám định:** Phán quyết `{res.verdict_label}` "
-                                            f"(Độ tin cậy: {res.confidence_score*100:.1f}%). "
+                                            f"(Độ tin cậy: {res.confidence_score * 100:.1f}%). "
                                             f"Xem chi tiết đầy đủ tại Tab **'🔍 Thẩm định Đơn bài'**!"
                                         )
                                     except Exception as err:
@@ -237,7 +227,9 @@ def render_spotify_view(client: BackendClient):
             )
             if text_input.strip():
                 parsed_items, parsed_orig_df = client.parse_spotify_batch_input(text_input.strip())
-                st.caption(f"📋 Đã nhận diện được **{len(parsed_items)}** bài hát từ danh sách text.")
+                st.caption(
+                    f"📋 Đã nhận diện được **{len(parsed_items)}** bài hát từ danh sách text."
+                )
         else:
             uploaded_file = st.file_uploader(
                 "Tải lên file danh sách bài hát (.xlsx, .csv, .txt):",
@@ -295,8 +287,9 @@ def render_spotify_view(client: BackendClient):
 
         # Khởi chạy tác vụ chạy ngầm không chặn WebSocket
         if start_batch_btn and parsed_items:
+            typed_queries: list[dict | str] = list(parsed_items)
             new_job_id = client.start_spotify_batch_job(
-                queries=parsed_items,
+                queries=typed_queries,
                 original_df=parsed_orig_df,
                 max_workers=workers_count,
             )

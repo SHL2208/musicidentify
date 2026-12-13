@@ -34,4 +34,3 @@ def search_spotify_tracks(
 ):
     """Tìm kiếm danh sách bài hát trên Spotify theo tên bài hoặc ca sĩ."""
     return controller.search_spotify(query=query, artist=artist, limit=limit)
-

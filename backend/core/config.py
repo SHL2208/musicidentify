@@ -192,12 +192,16 @@ MULTI_SEGMENT_TOTAL_DURATION_SEC = (
 BATCH_SLEEP_INTERVAL = float(os.getenv("BATCH_SLEEP_INTERVAL", "0.5"))
 PIPED_TIMEOUT_SECONDS = float(os.getenv("PIPED_TIMEOUT_SECONDS", "4.0"))
 SPECTROGRAM_DPI = int(os.getenv("SPECTROGRAM_DPI", "80"))
-ATTACH_SPECTROGRAM_TO_LLM = os.getenv(
-    "ATTACH_SPECTROGRAM_TO_LLM", "true"
-).strip().lower() in ("true", "1", "yes")
-ASYNC_SPECTROGRAM_RENDERING = os.getenv(
-    "ASYNC_SPECTROGRAM_RENDERING", "true"
-).strip().lower() in ("true", "1", "yes")
+ATTACH_SPECTROGRAM_TO_LLM = os.getenv("ATTACH_SPECTROGRAM_TO_LLM", "true").strip().lower() in (
+    "true",
+    "1",
+    "yes",
+)
+ASYNC_SPECTROGRAM_RENDERING = os.getenv("ASYNC_SPECTROGRAM_RENDERING", "true").strip().lower() in (
+    "true",
+    "1",
+    "yes",
+)
 ENABLE_CASCADED_EVALUATION = os.getenv("ENABLE_CASCADED_EVALUATION", "true").strip().lower() in (
     "true",
     "1",
@@ -274,11 +278,17 @@ SAFEGUARD_HUMAN_STEM_BLEED_MAX = float(os.getenv("SAFEGUARD_HUMAN_STEM_BLEED_MAX
 # 4.8. Uncertainty Band & Auto-Tune Protection Configuration
 UNCERTAIN_CONFIDENCE_MIN = float(os.getenv("UNCERTAIN_CONFIDENCE_MIN", "0.48"))
 UNCERTAIN_CONFIDENCE_MAX = float(os.getenv("UNCERTAIN_CONFIDENCE_MAX", "0.65"))
-SAFEGUARD_AUTOTUNE_PROTECTION_ENABLED = os.getenv("SAFEGUARD_AUTOTUNE_PROTECTION_ENABLED", "true").lower() in ("true", "1", "yes")
+SAFEGUARD_AUTOTUNE_PROTECTION_ENABLED = os.getenv(
+    "SAFEGUARD_AUTOTUNE_PROTECTION_ENABLED", "true"
+).lower() in ("true", "1", "yes")
 SAFEGUARD_AUTOTUNE_FORMANT_MIN = float(os.getenv("SAFEGUARD_AUTOTUNE_FORMANT_MIN", "150000.0"))
 
 # 4.9. Early-Exit Triage & Adaptive Flash-Lite Optimization
-EARLY_EXIT_TRIAGE_ENABLED = os.getenv("EARLY_EXIT_TRIAGE_ENABLED", "true").lower() in ("true", "1", "yes")
+EARLY_EXIT_TRIAGE_ENABLED = os.getenv("EARLY_EXIT_TRIAGE_ENABLED", "true").lower() in (
+    "true",
+    "1",
+    "yes",
+)
 EARLY_EXIT_COMB_MIN = float(os.getenv("EARLY_EXIT_COMB_MIN", "0.85"))
 EARLY_EXIT_FAKEPRINT_MIN = float(os.getenv("EARLY_EXIT_FAKEPRINT_MIN", "0.70"))
 FLASH_LITE_CHORUS_START_SEC = float(os.getenv("FLASH_LITE_CHORUS_START_SEC", "15.0"))
@@ -358,7 +368,7 @@ UPLOAD_AUDIO_SAMPLES_TO_CLOUD = os.getenv(
     "UPLOAD_AUDIO_SAMPLES_TO_CLOUD", "false"
 ).strip().lower() in ("true", "1", "yes")
 
-API_HOST = os.getenv("API_HOST", "0.0.0.0")
+API_HOST = os.getenv("API_HOST", "127.0.0.1")
 API_PORT = int(os.getenv("API_PORT", "8000"))
 
 
@@ -418,7 +428,7 @@ def _download_standalone_deno() -> Path | None:
     zip_dest = bin_dir / f"deno_tmp_{os.getpid()}.zip"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310
             content = resp.read()
             with open(zip_dest, "wb") as f:
                 f.write(content)
@@ -739,7 +749,7 @@ def get_all_cookie_file_paths(mode: str = "full") -> list[Path]:
         target_c = guest_c if mode == "guest" else full_c
         target_cnt = guest_cnt if mode == "guest" else full_cnt
         if target_c and target_cnt > 0:
-            c_hash = hashlib.md5(target_c.encode("utf-8")).hexdigest()
+            c_hash = hashlib.md5(target_c.encode("utf-8"), usedforsecurity=False).hexdigest()
             cookie_path = TEMP_DIR / f"cookie_env_{mode}.txt"
             try:
                 cookie_path.write_text(target_c, encoding="utf-8")
@@ -763,7 +773,9 @@ def get_all_cookie_file_paths(mode: str = "full") -> list[Path]:
                 target_c = guest_c if mode == "guest" else full_c
                 target_cnt = guest_cnt if mode == "guest" else full_cnt
                 if target_c and target_cnt > 0:
-                    c_hash = hashlib.md5(target_c.encode("utf-8")).hexdigest()
+                    c_hash = hashlib.md5(
+                        target_c.encode("utf-8"), usedforsecurity=False
+                    ).hexdigest()
                     if c_hash not in seen_hashes:
                         seen_hashes.add(c_hash)
                         stem = cand.stem
@@ -867,12 +879,16 @@ ENABLE_SPOTIFY_SEARCH: bool = os.getenv("ENABLE_SPOTIFY_SEARCH", "true").strip()
     "1",
     "yes",
 )
-ENABLE_SPOTIFY_PRE_SEARCH: bool = os.getenv("ENABLE_SPOTIFY_PRE_SEARCH", "true").strip().lower() in (
+ENABLE_SPOTIFY_PRE_SEARCH: bool = os.getenv(
+    "ENABLE_SPOTIFY_PRE_SEARCH", "true"
+).strip().lower() in (
     "true",
     "1",
     "yes",
 )
-ENABLE_SPOTIFY_EARLY_EXIT: bool = os.getenv("ENABLE_SPOTIFY_EARLY_EXIT", "true").strip().lower() in (
+ENABLE_SPOTIFY_EARLY_EXIT: bool = os.getenv(
+    "ENABLE_SPOTIFY_EARLY_EXIT", "true"
+).strip().lower() in (
     "true",
     "1",
     "yes",
@@ -900,13 +916,11 @@ SONG_TYPE_CACHE_DB_PATH: Path = Path(
     os.getenv("SONG_TYPE_CACHE_DB_PATH", str(BASE_DIR / "data" / "song_type_cache.sqlite"))
 )
 SONG_TYPE_CACHE_TTL_DAYS: int = int(os.getenv("SONG_TYPE_CACHE_TTL_DAYS", "30"))
-SONG_TYPE_PIPELINE_VERSION: str = os.getenv("SONG_TYPE_PIPELINE_VERSION", "st-v3-public")
+SONG_TYPE_PIPELINE_VERSION: str = os.getenv("SONG_TYPE_PIPELINE_VERSION", "st-v4-public")
 SONG_TYPE_LLM_MODEL: str = os.getenv("SONG_TYPE_LLM_MODEL", "gemini-3.5-flash-lite")
-SONG_TYPE_LLM_BATCH_SIZE: int = int(os.getenv("SONG_TYPE_LLM_BATCH_SIZE", "20"))
+SONG_TYPE_LLM_BATCH_SIZE: int = int(os.getenv("SONG_TYPE_LLM_BATCH_SIZE", "10"))
 SONG_TYPE_BATCH_WORKERS: int = int(os.getenv("SONG_TYPE_BATCH_WORKERS", "4"))
 SONG_TYPE_DEEZER_MAX_CPS: float = float(os.getenv("SONG_TYPE_DEEZER_MAX_CPS", "6.0"))
 SONG_TYPE_ITUNES_MAX_CPS: float = float(os.getenv("SONG_TYPE_ITUNES_MAX_CPS", "0.8"))
 SONG_TYPE_ITUNES_COUNTRY: str = os.getenv("SONG_TYPE_ITUNES_COUNTRY", "VN").strip().upper() or "VN"
 SONG_TYPE_COVER_MIN_YEAR_GAP: int = int(os.getenv("SONG_TYPE_COVER_MIN_YEAR_GAP", "1"))
-
-

@@ -1,6 +1,7 @@
 import logging
 import re
 from pathlib import Path
+from typing import Any
 
 from ..core.config import (
     ATTACH_SPECTROGRAM_TO_LLM,
@@ -9,7 +10,6 @@ from ..core.config import (
     PRE_AI_CUTOFF_MONTH,
     PRE_AI_CUTOFF_YEAR,
 )
-from ..core.utils import call_with_supported_kwargs
 from ..core.interfaces.repositories.track_repository_interface import ITrackRepository
 from ..core.interfaces.services.audio_engine_interface import IAudioEngine
 from ..core.interfaces.services.classifier_interface import IAIClassifier
@@ -25,6 +25,7 @@ from ..core.models.entities import (
     VerdictType,
     WorkType,
 )
+from ..core.utils import call_with_supported_kwargs
 from .gemini_classifier_service import is_derivative_or_remix_context
 from .work_type_resolver import resolve_work_type_from_metadata
 
@@ -53,7 +54,7 @@ class DetectionService(IDetectionService):
         self.track_repo = track_repo
         self.spotify_service = spotify_service
 
-    def detect_single(
+    def detect_single(  # pyright: ignore[reportGeneralTypeIssues]
         self,
         track: TrackItem,
         model_override: str | None = None,
@@ -593,13 +594,10 @@ class DetectionService(IDetectionService):
                                 track.track_title or track.raw_query,
                                 yr,
                             )
-                            source_url_val = (
-                                track.resolved_url
-                                or (
-                                    track.raw_query
-                                    if track.raw_query and track.raw_query.startswith("http")
-                                    else None
-                                )
+                            source_url_val = track.resolved_url or (
+                                track.raw_query
+                                if track.raw_query and track.raw_query.startswith("http")
+                                else None
                             )
                             early_human_result = DetectionResult(
                                 track_id=track.id,
@@ -1094,9 +1092,10 @@ class DetectionService(IDetectionService):
         has_vi = any(c in vi_chars for c in combined_text)
 
         needs_translation = (is_en and has_vi) or (not is_en and not has_vi)
-        if needs_translation and hasattr(self.classifier, "translate_forensic_text"):
+        translate_fn: Any = getattr(self.classifier, "translate_forensic_text", None)
+        if needs_translation and translate_fn is not None:
             try:
-                t_reasons, t_detail = self.classifier.translate_forensic_text(
+                t_reasons, t_detail = translate_fn(
                     reasons=result.reasons,
                     detailed_explanation=result.detailed_explanation or "",
                     target_lang=language,
@@ -1181,14 +1180,16 @@ class DetectionService(IDetectionService):
             is_verified_human_artist,
         )
 
-        sub_artists = [a.strip() for a in re.split(r"[,&/]|feat\.?|ft\.?|\bx\b", artist_str) if a.strip()]
+        sub_artists = [
+            a.strip() for a in re.split(r"[,&/]|feat\.?|ft\.?|\bx\b", artist_str) if a.strip()
+        ]
         is_human_artist = is_verified_human_artist(artist_str, title_str) or any(
             is_verified_human_artist(sub, title_str) for sub in sub_artists
         )
         wl_dist_list, ai_dist_list, ai_artist_regexes = get_dynamic_catalog()
         is_major_exclusive_label = any(w in distributor_str for w in MAJOR_EXCLUSIVE_LABELS)
         is_ai_dist = any(ad in distributor_str for ad in ai_dist_list)
-        
+
         # Nhận diện dự án nghệ sĩ ảo / kênh phát hành AI (Tín hiệu mềm cần đối soát âm học)
         is_ai_artist_project = bool(meta.get("suspected_ai_project"))
         ai_project_name = meta.get("suspected_ai_project", "")
@@ -1200,7 +1201,17 @@ class DetectionService(IDetectionService):
                         # BẢO VỆ CHỐNG TRÙNG TÊN HỌ: Nếu pattern trùng "hải đăng" nhưng sub-artist có họ "Đỗ", "Nguyễn", "Trần", "Lê"... -> Bỏ qua
                         if "hải đăng" in proj.lower() and any(
                             fn in sub.lower()
-                            for fn in ["đỗ", "nguyễn", "trần", "lê", "phạm", "hoàng", "huỳnh", "vũ", "võ"]
+                            for fn in [
+                                "đỗ",
+                                "nguyễn",
+                                "trần",
+                                "lê",
+                                "phạm",
+                                "hoàng",
+                                "huỳnh",
+                                "vũ",
+                                "võ",
+                            ]
                         ):
                             continue
                         matched = True
@@ -1211,20 +1222,32 @@ class DetectionService(IDetectionService):
                     is_ai_artist_project = True
                     ai_project_name = proj
                     break
-        if (
-            not is_ai_artist_project
-            and self.track_repo
-            and hasattr(self.track_repo, "get_ai_artist_projects")
-        ):
+        track_repo = getattr(self, "track_repo", None)
+        get_ai_projects: Any = (
+            getattr(track_repo, "get_ai_artist_projects", None) if track_repo else None
+        )
+        if not is_ai_artist_project and get_ai_projects is not None:
             try:
-                for proj in self.track_repo.get_ai_artist_projects():
+                for proj in get_ai_projects():
                     pname = str(proj.get("artist_name", "")).strip().lower()
                     if pname:
                         patt = rf"\b{re.escape(pname)}\b"
-                        if re.search(patt, artist_str.lower()) or re.search(patt, title_str.lower()):
+                        if re.search(patt, artist_str.lower()) or re.search(
+                            patt, title_str.lower()
+                        ):
                             if "hải đăng" in pname and any(
                                 fn in artist_str.lower()
-                                for fn in ["đỗ", "nguyễn", "trần", "lê", "phạm", "hoàng", "huỳnh", "vũ", "võ"]
+                                for fn in [
+                                    "đỗ",
+                                    "nguyễn",
+                                    "trần",
+                                    "lê",
+                                    "phạm",
+                                    "hoàng",
+                                    "huỳnh",
+                                    "vũ",
+                                    "võ",
+                                ]
                             ):
                                 continue
                             is_ai_artist_project = True
@@ -1235,18 +1258,31 @@ class DetectionService(IDetectionService):
 
         # BẢO VỆ CHỐNG VA CHẠM NAMESPACE NGHỆ SĨ NGƯỜI THẬT (Nhật Linh, Hải Đăng, JXCEZ):
         if is_human_artist and is_ai_artist_project:
-            logger.info("Nghệ sĩ '%s' đã được xác thực là người thật. Bỏ qua cờ dự án AI.", artist_str)
+            logger.info(
+                "Nghệ sĩ '%s' đã được xác thực là người thật. Bỏ qua cờ dự án AI.", artist_str
+            )
             is_ai_artist_project = False
             ai_project_name = ""
-        elif is_ai_artist_project and any(amb in ai_project_name.lower() for amb in ["nhật linh", "nhat linh", "hải đăng", "hai dang", "jxcez"]):
-            uploader_str = str(meta.get("uploader") or meta.get("channel_name") or meta.get("channel_id") or "").lower()
+        elif is_ai_artist_project and any(
+            amb in ai_project_name.lower()
+            for amb in ["nhật linh", "nhat linh", "hải đăng", "hai dang", "jxcez"]
+        ):
+            uploader_str = str(
+                meta.get("uploader") or meta.get("channel_name") or meta.get("channel_id") or ""
+            ).lower()
             has_explicit_context = (
                 is_ai_dist
-                or any(kw in uploader_str for kw in ["ai", "virtual", "studio ai", "voice clone", "bot", "music ai"])
+                or any(
+                    kw in uploader_str
+                    for kw in ["ai", "virtual", "studio ai", "voice clone", "bot", "music ai"]
+                )
                 or any(kw in title_str.lower() for kw in ["ai cover", "voice clone", "ai tạo sinh"])
             )
             if not has_explicit_context:
-                logger.info("Dự án AI '%s' trùng tên nghệ sĩ thông dụng nhưng thiếu bằng chứng Kênh/Nhà phát hành AI. Hủy cờ dự án AI.", ai_project_name)
+                logger.info(
+                    "Dự án AI '%s' trùng tên nghệ sĩ thông dụng nhưng thiếu bằng chứng Kênh/Nhà phát hành AI. Hủy cờ dự án AI.",
+                    ai_project_name,
+                )
                 is_ai_artist_project = False
                 ai_project_name = ""
 
@@ -1265,20 +1301,11 @@ class DetectionService(IDetectionService):
             comb_sig >= comb_threshold
             or (phase_coh < 0.55 and comb_sig >= 0.70)
             or (metrics.fakeprint_score >= 0.55 and stem_bleed_val >= 0.35)
-            or (getattr(metrics, "modern_ai_vocal_suspect", False) and metrics.fakeprint_score >= 0.45)
+            or (
+                getattr(metrics, "modern_ai_vocal_suspect", False)
+                and metrics.fakeprint_score >= 0.45
+            )
         )
-        from ..core.config import OPUS_STREAMING_FAKEPRINT_THRESHOLD
-
-        has_ai_audio_evidence = (
-            metrics.fakeprint_score >= OPUS_STREAMING_FAKEPRINT_THRESHOLD
-            or comb_sig >= (0.75 if is_clipped else 0.70)
-            or getattr(metrics, "ultrasonic_cutoff_detected", False)
-            or stem_bleed_val >= 0.35
-            or (getattr(metrics, "pitch_rigidity_ratio", 0.0) or 0.0) >= 0.40
-            or getattr(metrics, "modern_ai_vocal_suspect", False)
-            or phase_coh < 0.60
-        )
-
         # Bằng chứng âm học thích ứng với định dạng nén lossy streaming (Opus/AAC/YouTube)
         has_lossy_ai_evidence = (
             metrics.fakeprint_score >= 0.15
@@ -1290,19 +1317,19 @@ class DetectionService(IDetectionService):
             or getattr(metrics, "modern_ai_vocal_suspect", False)
         )
 
-        is_autotune = (
-            SAFEGUARD_AUTOTUNE_PROTECTION_ENABLED
-            and (
-                getattr(metrics, "is_studio_autotune", False)
-                or (getattr(metrics, "vocal_formant_variance", 0.0) or 0.0) >= SAFEGUARD_AUTOTUNE_FORMANT_MIN
-                or "studio auto-tuned" in getattr(metrics, "pitch_stability_label", "").lower()
-            )
+        is_autotune = SAFEGUARD_AUTOTUNE_PROTECTION_ENABLED and (
+            getattr(metrics, "is_studio_autotune", False)
+            or (getattr(metrics, "vocal_formant_variance", 0.0) or 0.0)
+            >= SAFEGUARD_AUTOTUNE_FORMANT_MIN
+            or "studio auto-tuned" in getattr(metrics, "pitch_stability_label", "").lower()
         )
 
         # 1. Safeguard Anti-FP (Bảo vệ nhạc người thật khỏi bị vu oan do nén lossy hoặc Auto-Tune)
         if result.is_ai:
             first_reason = (result.reasons[0] if result.reasons else "").lower()
-            all_reasons_str = " ".join((result.reasons or []) + [result.detailed_explanation or ""]).lower()
+            all_reasons_str = " ".join(
+                (result.reasons or []) + [result.detailed_explanation or ""]
+            ).lower()
 
             is_en = (
                 str(language).strip().lower().startswith("en")
@@ -1360,11 +1387,19 @@ class DetectionService(IDetectionService):
                 and result.confidence_score >= 0.88
                 and not is_human_artist
             )
-            if is_autotune and not is_ai_dist and not is_ai_artist_project and not is_catalog_or_batch_flag and not is_model_confident_ai:
+            if (
+                is_autotune
+                and not is_ai_dist
+                and not is_ai_artist_project
+                and not is_catalog_or_batch_flag
+                and not is_model_confident_ai
+            ):
                 if is_heavy_neural_artifact:
                     logger.info(
                         "Phát hiện chữ ký Neural Comb / Fakeprint AI rõ nét (Comb: %.1f%%, FP: %.1f%%) trên '%s' -> Giữ nguyên kết luận AI.",
-                        comb_sig * 100, metrics.fakeprint_score * 100, track.track_title
+                        comb_sig * 100,
+                        metrics.fakeprint_score * 100,
+                        track.track_title,
                     )
                 elif metrics.fakeprint_score < SAFEGUARD_FAKEPRINT_OVERRIDE_HIGH:
                     logger.info(
@@ -1374,7 +1409,7 @@ class DetectionService(IDetectionService):
                     result.is_ai = False
                     result.verdict_type = VerdictType.PROCESSED_HUMAN
                     result.verdict_label = "PROCESSED HUMAN (Người làm - Kỹ thuật số)"
-                    formant_val = (getattr(metrics, 'vocal_formant_variance', 0.0) or 0.0)
+                    formant_val = getattr(metrics, "vocal_formant_variance", 0.0) or 0.0
                     safeguard_reason = (
                         f"[BẢO VỆ AUTO-TUNE PHÒNG THU]: Ca sĩ sử dụng kỹ thuật căn chỉnh cao độ số (Auto-Tune / Melodyne) trên nền tảng thanh quản sinh học tự nhiên "
                         f"(Formant Variance: {formant_val:.1f} Hz²). Không phải giọng hát tạo sinh AI."
@@ -1393,19 +1428,35 @@ class DetectionService(IDetectionService):
                 "vocal là người thật" in first_reason
                 or "vocal là con người" in first_reason
                 or "vocal là người" in first_reason
-                or ("người thật" in all_reasons_str and any(b in all_reasons_str for b in ["beat", "trap", "phonk", "808", "hoà âm"]))
+                or (
+                    "người thật" in all_reasons_str
+                    and any(
+                        b in all_reasons_str for b in ["beat", "trap", "phonk", "808", "hoà âm"]
+                    )
+                )
             )
             # Bảo vệ Phonk / Clipped Master có giọng thật với phase coherence cao
-            is_clean_phonk_vocal = is_clipped and phase_coh >= 0.75 and metrics.fakeprint_score < SAFEGUARD_FAKEPRINT_MODERATE
+            is_clean_phonk_vocal = (
+                is_clipped
+                and phase_coh >= 0.75
+                and metrics.fakeprint_score < SAFEGUARD_FAKEPRINT_MODERATE
+            )
             # KHÔNG HẠ CẤP nếu có bằng chứng tạo sinh đáng tin cậy (Stem Bleed cao, Fakeprint cao, hoặc AI Artist Project)
             has_explicit_ai_vocal_evidence = (
                 is_heavy_neural_artifact
                 or is_ai_dist
                 or is_ai_artist_project
                 or (stem_bleed_val >= 0.32 and metrics.fakeprint_score >= 0.25)
-                or (getattr(metrics, "modern_ai_vocal_suspect", False) and metrics.fakeprint_score >= 0.30)
+                or (
+                    getattr(metrics, "modern_ai_vocal_suspect", False)
+                    and metrics.fakeprint_score >= 0.30
+                )
             )
-            if (is_vocal_human_suspect_beat or is_clean_phonk_vocal) and not has_explicit_ai_vocal_evidence and metrics.fakeprint_score < SAFEGUARD_FAKEPRINT_STRONG:
+            if (
+                (is_vocal_human_suspect_beat or is_clean_phonk_vocal)
+                and not has_explicit_ai_vocal_evidence
+                and metrics.fakeprint_score < SAFEGUARD_FAKEPRINT_STRONG
+            ):
                 logger.info(
                     "Kích hoạt Trọng tài Hậu kiểm (Anti-FP): Vocal con người trên beat điện tử/trap '%s', hạ cấp về PROCESSED_HUMAN.",
                     track.track_title,
@@ -1467,9 +1518,8 @@ class DetectionService(IDetectionService):
                 and stem_bleed_val < SAFEGUARD_HUMAN_STEM_BLEED_MAX
             )
             if (
-                ((is_derivative and not is_vocal_explicit_ai) or is_vocal_human_suspect_beat)
-                and is_clean_physical
-            ):
+                (is_derivative and not is_vocal_explicit_ai) or is_vocal_human_suspect_beat
+            ) and is_clean_physical:
                 logger.info(
                     "Kích hoạt Trọng tài Hậu kiểm (Anti-FP): Bản thu '%s' có chỉ số vật lý sạch, hạ cấp về PROCESSED_HUMAN.",
                     track.track_title,
@@ -1506,13 +1556,11 @@ class DetectionService(IDetectionService):
             # Phân định bằng chứng sinh học thực tế từ đặc trưng âm học đo lường được
             # Căn cứ trên độ biến thiên formant thực nghiệm (vocal_formant_variance) và độ cứng cao độ (rigidity)
             # Không dùng văn bản hoa mỹ do LLM sinh ra để tránh bị tê liệt phán đoán âm học
-            has_real_physical_bio_evidence = (
-                is_human_artist
-                or (
-                    is_autotune
-                    and (getattr(metrics, "vocal_formant_variance", 0.0) or 0.0) >= SAFEGUARD_AUTOTUNE_FORMANT_MIN
-                    and (getattr(metrics, "pitch_rigidity_ratio", 0.0) or 0.0) <= 0.35
-                )
+            has_real_physical_bio_evidence = is_human_artist or (
+                is_autotune
+                and (getattr(metrics, "vocal_formant_variance", 0.0) or 0.0)
+                >= SAFEGUARD_AUTOTUNE_FORMANT_MIN
+                and (getattr(metrics, "pitch_rigidity_ratio", 0.0) or 0.0) <= 0.35
             )
 
             # 2a. Tiêu chí 1: AI thuần nhạc cụ / ambient (Chỉ áp dụng khi bản thu không có vocal)
@@ -1542,7 +1590,7 @@ class DetectionService(IDetectionService):
 
             # 2e. Tiêu chí 5: Đồng thuận thích ứng nén Lossy Streaming (Opus/YouTube cho Suno v3.5/v4)
             opus_streaming_consensus_ai = (
-                rigidity >= OPUS_STREAMING_RIGIDITY_MIN       # 0.42
+                rigidity >= OPUS_STREAMING_RIGIDITY_MIN  # 0.42
                 and stem_bleed >= OPUS_STREAMING_STEM_BLEED_MIN  # 0.26
                 and metrics.fakeprint_score >= OPUS_STREAMING_FAKEPRINT_MIN  # 0.22
             )
@@ -1600,7 +1648,11 @@ class DetectionService(IDetectionService):
                             "[CẢNH BÁO ÂM HỌC NHẠC CỤ AI]: Tần số suy giảm đột ngột và độ cứng cao bất thường "
                             f"(Rolloff: {rolloff:.0f} Hz, Rigidity: {rigidity:.2f}), đặc trưng của mô hình tạo sinh nhạc cụ/ambient."
                         )
-                elif strong_physical_ai or comb_sig >= comb_threshold or (phase_coh < 0.55 and comb_sig >= 0.70):
+                elif (
+                    strong_physical_ai
+                    or comb_sig >= comb_threshold
+                    or (phase_coh < 0.55 and comb_sig >= 0.70)
+                ):
                     should_override_to_ai = True
                     if is_en:
                         override_reason = (
@@ -1614,7 +1666,11 @@ class DetectionService(IDetectionService):
                             f"(Comb: {comb_sig * 100:.1f}%, Fakeprint: {metrics.fakeprint_score * 100:.1f}%, Stem Bleed: {stem_bleed:.2f}). "
                             "Dấu vết kỹ thuật deconvolution và intermodulation stem bleed áp đảo phán quyết ban đầu."
                         )
-                elif borderline_ai and not has_real_physical_bio_evidence and not is_major_exclusive_label:
+                elif (
+                    borderline_ai
+                    and not has_real_physical_bio_evidence
+                    and not is_major_exclusive_label
+                ):
                     should_override_to_ai = True
                     if is_en:
                         override_reason = (
@@ -1626,7 +1682,12 @@ class DetectionService(IDetectionService):
                             "[CẢNH BÁO ĐỒNG THUẬN ĐA TIÊU CHÍ]: Phát hiện đồng thuận các chỉ số vật lý AI "
                             f"(Rigidity: {rigidity:.2f}, Fakeprint: {metrics.fakeprint_score * 100:.1f}%, Stem Bleed: {stem_bleed:.2f})."
                         )
-                elif opus_streaming_consensus_ai and not has_real_physical_bio_evidence and not is_major_exclusive_label and not is_autotune:
+                elif (
+                    opus_streaming_consensus_ai
+                    and not has_real_physical_bio_evidence
+                    and not is_major_exclusive_label
+                    and not is_autotune
+                ):
                     should_override_to_ai = True
                     if is_en:
                         override_reason = (
@@ -1638,9 +1699,17 @@ class DetectionService(IDetectionService):
                             "[CẢNH BÁO ĐỒNG THUẬN OPUS STREAMING]: Phát hiện đồng thuận các chỉ số vật lý AI thích ứng nén mạng "
                             f"(Rigidity: {rigidity:.2f} >= 0.42, Stem Bleed: {stem_bleed:.2f} >= 0.26, Fakeprint: {metrics.fakeprint_score * 100:.1f}% >= 22.0%)."
                         )
-                elif is_autotune and not is_ai_dist and not is_heavy_neural_artifact and metrics.fakeprint_score < SAFEGUARD_FAKEPRINT_OVERRIDE_HIGH:
+                elif (
+                    is_autotune
+                    and not is_ai_dist
+                    and not is_heavy_neural_artifact
+                    and metrics.fakeprint_score < SAFEGUARD_FAKEPRINT_OVERRIDE_HIGH
+                ):
                     # BẢO VỆ MẠNH CHO AUTO-TUNE PHÒNG THU: Ngăn chặn override sang AI khi không có dấu hiệu nơ-ron nặng
-                    logger.info("Phát hiện Auto-Tune phòng thu mộc trên '%s', bảo lưu phán quyết Người.", track.track_title)
+                    logger.info(
+                        "Phát hiện Auto-Tune phòng thu mộc trên '%s', bảo lưu phán quyết Người.",
+                        track.track_title,
+                    )
                     should_override_to_ai = False
                 elif (
                     is_modern_ai_acoustic
@@ -1673,7 +1742,10 @@ class DetectionService(IDetectionService):
                             )
                     elif metrics.fakeprint_score >= 0.32 and stem_bleed >= 0.28:
                         # Vùng mâu thuẫn tín hiệu -> VÙNG XÁM UNCERTAIN
-                        logger.info("Kích hoạt Trọng tài Hậu kiểm: Mâu thuẫn tín hiệu biên trên '%s', gán nhãn UNCERTAIN.", track.track_title)
+                        logger.info(
+                            "Kích hoạt Trọng tài Hậu kiểm: Mâu thuẫn tín hiệu biên trên '%s', gán nhãn UNCERTAIN.",
+                            track.track_title,
+                        )
                         result.is_ai = False
                         result.verdict_type = VerdictType.UNCERTAIN
                         result.verdict_label = "UNCERTAIN (Chưa thể kết luận - Cần thẩm định)"
@@ -1703,8 +1775,16 @@ class DetectionService(IDetectionService):
                 result.confidence_score = max(0.90, result.confidence_score)
 
         # 3. Kích hoạt Vùng xám theo dải Confidence Score [UNCERTAIN_CONFIDENCE_MIN, UNCERTAIN_CONFIDENCE_MAX]
+        is_en_lang = (
+            str(language).strip().lower().startswith("en") or "anh" in str(language).strip().lower()
+        )
         if UNCERTAIN_CONFIDENCE_MIN <= result.confidence_score <= UNCERTAIN_CONFIDENCE_MAX:
-            if not is_human_artist and not is_ai_dist and not is_major_exclusive_label and result.verdict_type != VerdictType.UNCERTAIN:
+            if (
+                not is_human_artist
+                and not is_ai_dist
+                and not is_major_exclusive_label
+                and result.verdict_type != VerdictType.UNCERTAIN
+            ):
                 logger.info(
                     "Kích hoạt Trọng tài Hậu kiểm: Độ tự tin %.2f rơi vào vùng xám, chuyển về UNCERTAIN.",
                     result.confidence_score,
@@ -1714,7 +1794,7 @@ class DetectionService(IDetectionService):
                 result.verdict_label = "UNCERTAIN (Chưa thể kết luận - Cần thẩm định)"
                 uncertain_reason = (
                     "[CHƯA THỂ KẾT LUẬN]: Độ tin cậy nằm trong vùng phân định xám (48% - 65%). Khuyến nghị chuyên viên nghe lại."
-                    if not is_en
+                    if not is_en_lang
                     else "[UNCERTAIN - REVIEW REQUIRED]: Confidence score is within the grey zone (48% - 65%). Manual review recommended."
                 )
                 result.reasons = [uncertain_reason] + (result.reasons or [])

@@ -4,12 +4,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..core.config import BATCH_SLEEP_INTERVAL
-from ..core.utils import call_with_supported_kwargs
 from ..core.interfaces.repositories.track_repository_interface import ITrackRepository
 from ..core.interfaces.services.batch_service_interface import IBatchService
 from ..core.interfaces.services.detection_service_interface import IDetectionService
 from ..core.interfaces.services.report_service_interface import IReportService
 from ..core.models.entities import BatchReport, DetectionResult, InputType, TrackItem, VerdictType
+from ..core.utils import call_with_supported_kwargs
 from ..repositories.file_report_repository import clean_excel_text
 
 logger = logging.getLogger(__name__)
@@ -167,9 +167,10 @@ class BatchService(IBatchService):
 
             finally:
                 # Tự động dọn dẹp file âm thanh tạm của bài vừa xong để giữ đĩa luôn trống (chống tràn đĩa khi chạy 900 bài)
-                if track.input_type != InputType.LOCAL_FILE and getattr(track, "audio_path", None):
+                audio_path = getattr(track, "audio_path", None)
+                if track.input_type != InputType.LOCAL_FILE and audio_path:
                     try:
-                        p = Path(str(track.audio_path))
+                        p = Path(str(audio_path))
                         if p.exists() and p.is_file():
                             p.unlink()
                     except Exception:

@@ -10,14 +10,14 @@ import streamlit as st
 
 from backend.core.config import TEMP_DIR
 from frontend.components.batch_view import render_batch_view
-from frontend.components.song_type_view import render_song_type_view
-from frontend.components.spotify_view import render_spotify_view
 
 # UI Components
 from frontend.components.header import render_header
 from frontend.components.metrics_display import render_metrics_display
 from frontend.components.sidebar import render_sidebar
+from frontend.components.song_type_view import render_song_type_view
 from frontend.components.spectrogram_viewer import render_spectrogram_viewer
+from frontend.components.spotify_view import render_spotify_view
 from frontend.components.ui_compat import get_width_kwargs, render_spotify_toggle
 from frontend.components.verdict_card import render_verdict_card
 from frontend.services.backend_client import BackendClient

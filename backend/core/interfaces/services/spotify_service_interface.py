@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from typing import Any
 
 
@@ -6,9 +7,7 @@ class ISpotifyService(ABC):
     """Giao diện hợp đồng (Interface Contract) cho dịch vụ kết nối và tìm kiếm Spotify."""
 
     @abstractmethod
-    def search_tracks(
-        self, query: str, artist: str = "", limit: int = 5
-    ) -> list[dict[str, Any]]:
+    def search_tracks(self, query: str, artist: str = "", limit: int = 5) -> list[dict[str, Any]]:
         """
         Tìm kiếm danh sách bài hát trên Spotify theo từ khóa (tên bài hát, ca sĩ).
         Trả về danh sách dict chuẩn hóa chứa thông tin track, URL, album cover, embed_url, ISRC,...
@@ -36,7 +35,7 @@ class ISpotifyService(ABC):
     @abstractmethod
     def batch_search_tracks(
         self,
-        queries: list[dict[str, str]],
+        queries: Sequence[dict[str, Any] | str],
         max_workers: int = 4,
         on_progress: Any = None,
         stop_check: Any = None,

@@ -424,7 +424,9 @@ def render_batch_view(client: BackendClient):
                 if r.get("Link Spotify") and r.get("Link Spotify") != "-"
             ]
             if spot_links:
-                with st.expander("📋 Xem & Sao chép nhanh danh sách Link Spotify (Dạng Text)", expanded=False):
+                with st.expander(
+                    "📋 Xem & Sao chép nhanh danh sách Link Spotify (Dạng Text)", expanded=False
+                ):
                     st.caption("Danh sách toàn bộ Link Spotify tìm được từ quá trình Quét AI:")
                     st.code("\n".join(spot_links), language=None)
         else:

@@ -16,6 +16,7 @@ from ..services.batch_service import BatchService
 from ..services.detection_service import DetectionService
 from ..services.fakeprint_detector_service import FakeprintDetectorService
 from ..services.gemini_classifier_service import GeminiClassifierService
+
 # from ..services.local_llm_classifier_service import LocalLLMClassifierService
 # from ..services.routing_classifier_service import RoutingClassifierService
 from ..services.report_service import ReportService
@@ -147,9 +148,7 @@ class AppContainer:
         # Song Type Pipeline (Tab 4 - 0% Spotify API Quota)
         self.song_type_cache = SongTypeCacheService()
         self.song_type_rule_engine = SongTypeRuleEngine(catalog_repo=self.catalog_repository)
-        self.song_type_origin_verifier = PublicOriginVerifier(
-            cache_service=self.song_type_cache
-        )
+        self.song_type_origin_verifier = PublicOriginVerifier(cache_service=self.song_type_cache)
         self.song_type_llm_classifier = SongTypeLLMClassifier(
             api_keys=api_keys or GEMINI_API_KEYS,
         )

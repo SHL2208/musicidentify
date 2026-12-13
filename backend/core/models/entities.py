@@ -52,7 +52,6 @@ class TrackItem(BaseModel):
     spotify_searched: bool = False
 
 
-
 class AcousticMetrics(BaseModel):
     sample_rate: int
     duration_sec: float

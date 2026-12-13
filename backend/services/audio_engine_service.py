@@ -105,14 +105,22 @@ class AudioEngineService(IAudioEngine):
         """
         # Phase 3: Kiểm tra Local Audio Cache chống Link Rot và tăng tốc Benchmark
         import hashlib
+
         from ..core.utils import normalize_vietnamese_text
+
         cache_dir = Path("data/audio_cache")
-        norm_t = normalize_vietnamese_text(str(track.track_title or track.raw_query or "")).lower().strip()
+        norm_t = (
+            normalize_vietnamese_text(str(track.track_title or track.raw_query or ""))
+            .lower()
+            .strip()
+        )
         norm_a = normalize_vietnamese_text(str(track.artist or "")).lower().strip()
-        cache_key = hashlib.md5(f"{norm_t}_{norm_a}".encode("utf-8")).hexdigest()
+        cache_key = hashlib.md5(f"{norm_t}_{norm_a}".encode(), usedforsecurity=False).hexdigest()
         cached_file = cache_dir / f"{cache_key}.wav"
         if cached_file.exists() and cached_file.stat().st_size > 50_000:
-            _safe_log(f"[AudioEngine] Local Audio Cache HIT cho bài '{track.track_title or track.raw_query}': {cached_file.name}")
+            _safe_log(
+                f"[AudioEngine] Local Audio Cache HIT cho bài '{track.track_title or track.raw_query}': {cached_file.name}"
+            )
             cached_meta: dict[str, Any] = {
                 "title": track.track_title or track.raw_query,
                 "artist": track.artist or "",
@@ -124,6 +132,9 @@ class AudioEngineService(IAudioEngine):
 
         raw_audio_path: Path | None = None
         metadata: dict[str, Any] = {}
+        dl_err: Exception | str = ""
+        err_str = ""
+        url_to_download: str | None = ""
 
         try:
             if track.input_type == InputType.LOCAL_FILE and os.path.isfile(track.raw_query):
@@ -256,7 +267,9 @@ class AudioEngineService(IAudioEngine):
                                 if raw_audio_path:
                                     metadata["is_fallback_audio"] = True
                                     metadata["fallback_from_url"] = url_to_download
-                                    metadata["fallback_platform"] = "spotify_bridge" if is_spotify else "youtube"
+                                    metadata["fallback_platform"] = (
+                                        "spotify_bridge" if is_spotify else "youtube"
+                                    )
                                     metadata["webpage_url"] = yt_url
                                     track.resolved_url = yt_url
                                     if yt_title and not track.track_title:
@@ -372,7 +385,7 @@ class AudioEngineService(IAudioEngine):
                                         f"[AudioEngineService] [FAIL] Zing MP3 fallback thất bại ({q}): {zing_err}"
                                     )
             if not raw_audio_path:
-                if "vip" in err_str or "zingmp3" in url_to_download.lower():
+                if "vip" in err_str or "zingmp3" in (url_to_download or "").lower():
                     raise AudioProcessingException(
                         f"Bài hát '{track.track_title or track.raw_query}' trên Zing MP3 bị khóa VIP và không tìm thấy bản phát hành chính chủ trên YouTube."
                     )
@@ -390,6 +403,7 @@ class AudioEngineService(IAudioEngine):
                 cache_dir.mkdir(parents=True, exist_ok=True)
                 if not cached_file.exists() and sample_path.exists():
                     import shutil
+
                     shutil.copy2(sample_path, cached_file)
             except Exception:
                 pass
@@ -454,16 +468,17 @@ class AudioEngineService(IAudioEngine):
                 if not isinstance(info, dict):
                     return None
                 if "entries" in info:
-                    entries = list(info.get("entries") or [])
+                    entries: list[Any] = list(cast(Any, info.get("entries") or []))
                     if entries:
                         info = entries[0]
-                info_dict = dict(info) if isinstance(info, dict) else {}
+                info_dict: dict[str, Any] = dict(info) if isinstance(info, dict) else {}
                 stream_url = info_dict.get("url")
                 if not stream_url and "formats" in info_dict:
+                    raw_formats: list[dict[str, Any]] = cast(
+                        list[dict[str, Any]], info_dict.get("formats") or []
+                    )
                     audio_fmts = [
-                        f
-                        for f in info_dict["formats"]
-                        if f.get("url") and f.get("acodec") != "none"
+                        f for f in raw_formats if f.get("url") and f.get("acodec") != "none"
                     ]
                     if audio_fmts:
                         audio_fmts.sort(
@@ -474,11 +489,13 @@ class AudioEngineService(IAudioEngine):
                 if not stream_url or not str(stream_url).startswith("http"):
                     return None
 
-                dur = float(info_dict.get("duration") or 0.0)
+                dur = float(cast(Any, info_dict.get("duration") or 0.0))
                 if dur <= 0.0:
                     return None
 
-                http_headers = info_dict.get("http_headers") or {}
+                http_headers: dict[str, Any] = cast(
+                    dict[str, Any], info_dict.get("http_headers") or {}
+                )
                 ua = http_headers.get("User-Agent")
 
                 target_total = MULTI_SEGMENT_TOTAL_DURATION_SEC
@@ -515,7 +532,9 @@ class AudioEngineService(IAudioEngine):
                     intro_start = 0.0
                     intro_end = min(intro_dur, dur)
 
-                    start_v = max(intro_end, min(dur * 0.22 - verse_dur / 2.0, dur - chorus_dur - verse_dur))
+                    start_v = max(
+                        intro_end, min(dur * 0.22 - verse_dur / 2.0, dur - chorus_dur - verse_dur)
+                    )
                     end_v = start_v + verse_dur
 
                     start_c = max(end_v, min(dur * 0.50 - chorus_dur / 2.0, dur - chorus_dur))
@@ -946,7 +965,9 @@ class AudioEngineService(IAudioEngine):
                     intro_end = min(intro_dur, dur)
 
                     # Verse bắt đầu từ ~22% thời lượng bài, tránh đè lên Intro
-                    start_v = max(intro_end, min(dur * 0.22 - verse_dur / 2.0, dur - chorus_dur - verse_dur))
+                    start_v = max(
+                        intro_end, min(dur * 0.22 - verse_dur / 2.0, dur - chorus_dur - verse_dur)
+                    )
                     end_v = start_v + verse_dur
 
                     # Chorus bắt đầu từ ~50% thời lượng bài, tránh đè lên Verse
@@ -1010,9 +1031,14 @@ class AudioEngineService(IAudioEngine):
                 return segment
 
             intro_end_val = min(intro_dur, duration)
-            start_v_val = max(intro_end_val, min(duration * 0.22 - verse_dur / 2.0, duration - chorus_dur - verse_dur))
+            start_v_val = max(
+                intro_end_val,
+                min(duration * 0.22 - verse_dur / 2.0, duration - chorus_dur - verse_dur),
+            )
             end_v_val = start_v_val + verse_dur
-            start_c_val = max(end_v_val, min(duration * 0.50 - chorus_dur / 2.0, duration - chorus_dur))
+            start_c_val = max(
+                end_v_val, min(duration * 0.50 - chorus_dur / 2.0, duration - chorus_dur)
+            )
             end_c_val = start_c_val + chorus_dur
 
             seg1 = extract_frame_range(0.0, intro_end_val)

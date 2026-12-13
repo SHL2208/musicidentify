@@ -80,7 +80,11 @@ class SpotifyBatchJob:
                 elapsed = max(0.0, now - self.start_time)
 
             remaining = max(0, self.total_tracks - self.completed_tracks)
-            if self.completed_tracks > 0 and elapsed > 0 and self.status == SpotifyJobStatus.RUNNING:
+            if (
+                self.completed_tracks > 0
+                and elapsed > 0
+                and self.status == SpotifyJobStatus.RUNNING
+            ):
                 eta = (elapsed / self.completed_tracks) * remaining
             else:
                 eta = 0.0

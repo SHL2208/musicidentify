@@ -25,7 +25,7 @@ class FileReportRepository(IReportRepository):
         try:
             self.output_dir.mkdir(parents=True, exist_ok=True)
             timestamp = time.strftime("%Y%m%d_%H%M%S")
-            df = pd.DataFrame(records)
+            df: Any = pd.DataFrame(records)
 
             if hasattr(df, "map"):
                 df = df.map(clean_excel_text)
@@ -51,7 +51,7 @@ class FileReportRepository(IReportRepository):
             raise RepositoryException("Không có dữ liệu bản ghi để xuất báo cáo.")
 
         try:
-            df = pd.DataFrame(records)
+            df: Any = pd.DataFrame(records)
 
             if hasattr(df, "map"):
                 df = df.map(clean_excel_text)

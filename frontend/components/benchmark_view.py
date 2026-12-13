@@ -167,7 +167,7 @@ def render_benchmark_view():
                     raw_w_type = getattr(res, "work_type", None)
                     pred_work = (
                         raw_w_type.value
-                        if hasattr(raw_w_type, "value")
+                        if raw_w_type is not None and hasattr(raw_w_type, "value")
                         else (str(raw_w_type) if raw_w_type else "UNCERTAIN")
                     )
                     work_is_correct = (pred_work == gt_work) if gt_work != "UNCERTAIN" else None
@@ -304,11 +304,10 @@ def render_benchmark_view():
             st.session_state["benchmark_file"] = audit_file
 
             # Tự động đồng bộ lịch sử đợt chấm điểm lên CSDL Supabase Cloud
-            if hasattr(container.track_repository, "save_benchmark_run"):
+            save_benchmark_fn = getattr(container.track_repository, "save_benchmark_run", None)
+            if callable(save_benchmark_fn):
                 try:
-                    run_id = container.track_repository.save_benchmark_run(
-                        benchmark_summary, results
-                    )
+                    run_id = save_benchmark_fn(benchmark_summary, results)
                     st.toast(f"☁️ Đã lưu đợt Benchmark '{run_id}' lên Supabase Cloud!", icon="✅")
                 except Exception as db_save_err:  # noqa: BLE001
                     st.warning(f"Không thể lưu đợt benchmark vào Cloud DB: {db_save_err}")
@@ -403,8 +402,9 @@ def render_benchmark_view():
 
     # Hiển thị lịch sử các lần chạy Benchmark từ Cloud DB (nếu có)
     container = get_container()
-    if hasattr(container.track_repository, "list_benchmark_runs"):
-        past_runs = container.track_repository.list_benchmark_runs(limit=10)
+    list_benchmark_fn = getattr(container.track_repository, "list_benchmark_runs", None)
+    if callable(list_benchmark_fn):
+        past_runs = list_benchmark_fn(limit=10)
         if past_runs:
             st.divider()
             with st.expander(
@@ -422,17 +422,18 @@ def render_benchmark_view():
                         "created_at",
                     ]
                     existing_cols = [c for c in cols_to_show if c in df_history.columns]
+                    df_display = pd.DataFrame(df_history[existing_cols]).rename(
+                        columns={
+                            "id": "Mã đợt test",
+                            "total_samples": "Số mẫu",
+                            "accuracy": "Accuracy",
+                            "precision": "Precision",
+                            "recall": "Recall",
+                            "f1_score": "F1-Score",
+                            "created_at": "Thời gian chạy",
+                        }
+                    )
                     st.dataframe(
-                        df_history[existing_cols].rename(
-                            columns={
-                                "id": "Mã đợt test",
-                                "total_samples": "Số mẫu",
-                                "accuracy": "Accuracy",
-                                "precision": "Precision",
-                                "recall": "Recall",
-                                "f1_score": "F1-Score",
-                                "created_at": "Thời gian chạy",
-                            }
-                        ),
+                        df_display,
                         **get_width_kwargs(st.dataframe),
                     )

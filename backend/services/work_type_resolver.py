@@ -130,8 +130,7 @@ def resolve_work_type_from_metadata(
     # 2. Quy tắc Tiêu đề COVER rõ ràng (Ưu tiên cao hơn Remix khi tiêu đề khẳng định là Cover)
     # Ví dụ: "Em Chịu Đau Quá Dữ (Cover)" - Chấn Hào, WDM
     is_title_cover = bool(
-        COVER_KEYWORD_PATTERN.search(title_lower)
-        or COVER_KEYWORD_PATTERN.search(title_unacc)
+        COVER_KEYWORD_PATTERN.search(title_lower) or COVER_KEYWORD_PATTERN.search(title_unacc)
     )
     is_explicit_remix = bool(
         re.search(
@@ -151,7 +150,9 @@ def resolve_work_type_from_metadata(
             return (WorkType.REMIX, "REMIX (Bản phối lại)", False, a_clean, t_clean)
 
     # 4. Quy tắc Từ khóa: REMIX trên combined (trừ khi tiêu đề là Cover)
-    if (REMIX_PATTERN.search(combined_lower) or REMIX_PATTERN.search(combined_unacc)) and not is_title_cover:
+    if (
+        REMIX_PATTERN.search(combined_lower) or REMIX_PATTERN.search(combined_unacc)
+    ) and not is_title_cover:
         return (WorkType.REMIX, "REMIX (Bản phối lại)", False, a_clean, t_clean)
 
     # 5. Quy tắc Từ khóa Bắt buộc: COVER (trên toàn bộ chuỗi combined)
@@ -205,7 +206,11 @@ def resolve_work_type_from_metadata(
         spot_artist = str(spot_meta.get("artist") or "").strip()
         spot_artist_unacc = remove_accents(spot_artist)
         if spot_artist and len(spot_artist_unacc) >= 3 and a_clean:
-            sub_a = [remove_accents(s.strip()) for s in re.split(r"[,&/]|feat\.?|ft\.?|\bx\b", a_clean) if s.strip()]
+            sub_a = [
+                remove_accents(s.strip())
+                for s in re.split(r"[,&/]|feat\.?|ft\.?|\bx\b", a_clean)
+                if s.strip()
+            ]
             is_same = any(spot_artist_unacc in s or s in spot_artist_unacc for s in sub_a)
             if not is_same and not is_title_cover:
                 orig_t = spot_meta.get("title") or t_clean

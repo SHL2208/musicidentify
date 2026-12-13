@@ -139,7 +139,11 @@ class ReportService(IReportService):
             spot_url = getattr(r, "spotify_url", None) or "N/A"
             spot_meta = getattr(r, "spotify_metadata", {}) or {}
             spot_score = spot_meta.get("match_score")
-            if spot_score is not None and isinstance(spot_score, (int, float)) and spot_url != "N/A":
+            if (
+                spot_score is not None
+                and isinstance(spot_score, (int, float))
+                and spot_url != "N/A"
+            ):
                 spot_match_str = f"{spot_score * 100:.0f}%"
             elif spot_url != "N/A" and "open.spotify.com/track" in spot_url:
                 spot_match_str = "100%"
@@ -259,7 +263,9 @@ class ReportService(IReportService):
         và xuất ra định dạng bytes (Excel hoặc CSV).
         """
         import io
+
         import pandas as pd
+
         from ..core.utils import clean_excel_text
 
         spot_rows = []
@@ -268,10 +274,17 @@ class ReportService(IReportService):
             score_str = f"{score * 100:.0f}%" if isinstance(score, (int, float)) else "0%"
             dur = r.get("duration_sec", 0.0)
             dur_str = f"{int(dur // 60)}m {int(dur % 60):02d}s" if dur > 0 else "-"
-            status_text = "Có 🟢" if r.get("is_found") else (
-                "Link tìm kiếm 🔍"
-                if (r.get("is_search_link") or "open.spotify.com/search" in (r.get("spotify_url") or ""))
-                else "Không ⚪"
+            status_text = (
+                "Có 🟢"
+                if r.get("is_found")
+                else (
+                    "Link tìm kiếm 🔍"
+                    if (
+                        r.get("is_search_link")
+                        or "open.spotify.com/search" in (r.get("spotify_url") or "")
+                    )
+                    else "Không ⚪"
+                )
             )
             spot_rows.append(
                 {
@@ -289,8 +302,14 @@ class ReportService(IReportService):
             )
         spot_df = pd.DataFrame(spot_rows)
 
-        if original_df is not None and isinstance(original_df, pd.DataFrame) and len(original_df) == len(spot_df):
-            merged_df = pd.concat([original_df.reset_index(drop=True), spot_df.reset_index(drop=True)], axis=1)
+        if (
+            original_df is not None
+            and isinstance(original_df, pd.DataFrame)
+            and len(original_df) == len(spot_df)
+        ):
+            merged_df = pd.concat(
+                [original_df.reset_index(drop=True), spot_df.reset_index(drop=True)], axis=1
+            )
         else:
             input_titles = [r.get("input_query", "") for r in results]
             input_artists = [r.get("input_artist", "") for r in results]
@@ -303,12 +322,14 @@ class ReportService(IReportService):
             )
             merged_df = pd.concat([base_df, spot_df], axis=1)
 
-        if hasattr(merged_df, "map"):
-            merged_df = merged_df.map(clean_excel_text)
+        cleaned_df: Any = merged_df
+        if hasattr(cleaned_df, "map"):
+            cleaned_df = cleaned_df.map(clean_excel_text)
         else:
-            legacy_applymap = getattr(merged_df, "applymap", None)
+            legacy_applymap: Any = getattr(cleaned_df, "applymap", None)
             if callable(legacy_applymap):
-                merged_df = legacy_applymap(clean_excel_text)
+                cleaned_df = legacy_applymap(clean_excel_text)
+        merged_df = cleaned_df
 
         if format.lower() == "csv":
             csv_str = merged_df.to_csv(index=False, encoding="utf-8-sig")
@@ -328,7 +349,9 @@ class ReportService(IReportService):
     ) -> bytes:
         """Ghép nối kết quả phân loại Song Type vào DataFrame gốc (đối soát 1-1) và xuất Excel/CSV."""
         import io
+
         import pandas as pd
+
         from ..core.utils import clean_excel_text
 
         st_rows: list[dict[str, Any]] = []
@@ -375,12 +398,14 @@ class ReportService(IReportService):
             )
             merged_df = pd.concat([base_df, pred_df], axis=1)
 
-        if hasattr(merged_df, "map"):
-            merged_df = merged_df.map(clean_excel_text)
+        cleaned_df: Any = merged_df
+        if hasattr(cleaned_df, "map"):
+            cleaned_df = cleaned_df.map(clean_excel_text)
         else:
-            legacy_applymap = getattr(merged_df, "applymap", None)
+            legacy_applymap: Any = getattr(cleaned_df, "applymap", None)
             if callable(legacy_applymap):
-                merged_df = legacy_applymap(clean_excel_text)
+                cleaned_df = legacy_applymap(clean_excel_text)
+        merged_df = cleaned_df
 
         if format.lower() == "csv":
             csv_str = merged_df.to_csv(index=False, encoding="utf-8-sig")

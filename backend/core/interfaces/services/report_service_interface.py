@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import Any
 
 from backend.core.models.entities import DetectionResult
 
@@ -20,16 +21,16 @@ class IReportService(ABC):
         pass
 
     def export_spotify_batch_report(
-        self, original_df: any, results: list[dict], format: str = "xlsx"
+        self, original_df: Any, results: list[dict[str, Any]], format: str = "xlsx"
     ) -> bytes:
         """Ghép nối kết quả tra cứu Spotify vào DataFrame gốc (đối soát 1-1) và xuất ra bytes."""
         return b""
 
     def export_song_type_report(
         self,
-        original_df: any,
-        results: list[any],
-        evaluation: dict | None = None,
+        original_df: Any,
+        results: list[Any],
+        evaluation: dict[str, Any] | None = None,
         format: str = "xlsx",
     ) -> bytes:
         """Ghép nối kết quả phân loại Song Type vào DataFrame gốc (kèm sheet Evaluation) và xuất bytes."""

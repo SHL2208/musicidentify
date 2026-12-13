@@ -296,12 +296,16 @@ class DatabaseTrackRepository(ITrackRepository):
                     existing_res.consensus_verdict = result.consensus_verdict
                     if getattr(result, "spotify_url", None):
                         existing_res.spotify_url = result.spotify_url
-                    elif getattr(existing_res, "spotify_url", None) and not getattr(result, "spotify_url", None):
+                    elif getattr(existing_res, "spotify_url", None) and not getattr(
+                        result, "spotify_url", None
+                    ):
                         result.spotify_url = existing_res.spotify_url
 
                     if getattr(result, "spotify_metadata", None):
                         existing_res.spotify_metadata = result.spotify_metadata
-                    elif getattr(existing_res, "spotify_metadata", None) and not getattr(result, "spotify_metadata", None):
+                    elif getattr(existing_res, "spotify_metadata", None) and not getattr(
+                        result, "spotify_metadata", None
+                    ):
                         result.spotify_metadata = existing_res.spotify_metadata
                     existing_res.processed_at = get_utc_now()
                 else:
@@ -795,31 +799,32 @@ class DatabaseTrackRepository(ITrackRepository):
                     spec_url = asset.public_url or asset.file_path
                     break
 
-        reasons_list = rm.reasons or []
+        rm_any: Any = rm
+        reasons_list = rm_any.reasons or []
         is_corrected = any("đính chính" in str(r).lower() for r in reasons_list)
 
         return DetectionResult(
-            track_id=rm.track_id,
+            track_id=rm_any.track_id,
             track_title=tm.track_title if tm else "N/A",
             source_url=tm.resolved_url if tm else None,
             input_type=inp_type,
             raw_query=tm.raw_query if tm else None,
-            is_ai=rm.is_ai,
+            is_ai=rm_any.is_ai,
             verdict_type=v_type,
-            verdict_label=rm.verdict_label,
-            confidence_score=rm.confidence_score,
-            suspected_engine=rm.suspected_engine or "None",
+            verdict_label=rm_any.verdict_label,
+            confidence_score=rm_any.confidence_score,
+            suspected_engine=rm_any.suspected_engine or "None",
             reasons=reasons_list,
-            detailed_explanation=rm.detailed_explanation or "",
+            detailed_explanation=rm_any.detailed_explanation or "",
             acoustic_metrics=metrics_obj,
             spectrogram_image_path=spec_url,
-            processed_at=rm.processed_at.isoformat() if rm.processed_at else "",
-            model_used=rm.model_used,
+            processed_at=rm_any.processed_at.isoformat() if rm_any.processed_at else "",
+            model_used=rm_any.model_used,
             is_human_corrected=is_corrected,
-            ai_model_is_ai=rm.ai_model_is_ai,
-            ai_model_verdict=rm.ai_model_verdict,
-            consensus_is_ai=rm.consensus_is_ai,
-            consensus_verdict=rm.consensus_verdict,
+            ai_model_is_ai=rm_any.ai_model_is_ai,
+            ai_model_verdict=rm_any.ai_model_verdict,
+            consensus_is_ai=rm_any.consensus_is_ai,
+            consensus_verdict=rm_any.consensus_verdict,
             song_type=tm.song_type if tm else None,
             distributor=tm.distributor if tm else None,
             release_date=tm.release_date if tm else None,

@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from difflib import SequenceMatcher
 from typing import Any
@@ -55,7 +55,7 @@ PACKAGING_ONLY_WORDS = {
     "full",
     "remaster",
     "remastered",
-        "performance",
+    "performance",
 }
 ORIGINAL_EDITION_PHRASES = {
     "phien ban chinh",
@@ -306,9 +306,7 @@ def _extract_version_profile(title: str) -> dict[str, Any]:
     is_beat = bool(q_token_set & BEAT_KEYWORDS)
     variant_tags = q_token_set & VARIANT_KEYWORDS
     specific_modifiers = {
-        t
-        for t in q_token_set
-        if t not in MODIFIER_STOPWORDS and (len(t) >= 2 or t.isdigit())
+        t for t in q_token_set if t not in MODIFIER_STOPWORDS and (len(t) >= 2 or t.isdigit())
     }
 
     base_title = " ".join(base_work.split()).strip()
@@ -352,7 +350,11 @@ def _are_version_profiles_compatible(
     if not q_vars and not q_mods and not q_prof["is_beat"]:
         if c_vars or c_mods:
             return False, 0.0
-        soft_bonus = 0.01 if (q_prof.get("soft_tags") and q_prof["soft_tags"] == c_prof.get("soft_tags")) else 0.0
+        soft_bonus = (
+            0.01
+            if (q_prof.get("soft_tags") and q_prof["soft_tags"] == c_prof.get("soft_tags"))
+            else 0.0
+        )
         return True, 0.02 + soft_bonus
 
     # 3. Người dùng yêu cầu phiên bản cụ thể
@@ -369,9 +371,11 @@ def _are_version_profiles_compatible(
         if (strict_tag in q_vars) != (strict_tag in c_vars):
             return False, 0.0
 
-    if (q_vars & {"remix", "mix"}) and not (
-        c_vars & {"remix", "mix", "edit", "vip", "remake"}
-    ) and not (q_mods & (c_mods | cand_artist_tokens | cand_artists_nospace)):
+    if (
+        (q_vars & {"remix", "mix"})
+        and not (c_vars & {"remix", "mix", "edit", "vip", "remake"})
+        and not (q_mods & (c_mods | cand_artist_tokens | cand_artists_nospace))
+    ):
         return False, 0.0
     if (q_vars & {"version", "ver"}) and not (c_vars & {"version", "ver"}):
         return False, 0.0
@@ -418,7 +422,9 @@ def _is_channel_or_label(artist_norm: str) -> bool:
     if any(tok in CHANNEL_LABEL_KEYWORDS for tok in tokens):
         return True
     nospace = artist_norm.replace(" ", "")
-    return any(nospace.endswith(kw) and len(nospace) > len(kw) + 2 for kw in ("music", "media", "official"))
+    return any(
+        nospace.endswith(kw) and len(nospace) > len(kw) + 2 for kw in ("music", "media", "official")
+    )
 
 
 def _split_artists_raw(artist_text: str) -> list[str]:
@@ -510,7 +516,9 @@ def _compute_artist_score(
         else:
             ca_tokens = set(ca.split())
             ca_ns = ca.replace(" ", "")
-            is_remixer_from_title = bool(mods_pool and (ca_tokens & mods_pool or ca_ns in mods_pool))
+            is_remixer_from_title = bool(
+                mods_pool and (ca_tokens & mods_pool or ca_ns in mods_pool)
+            )
             if is_remixer_from_title:
                 matched_cands += 1
             else:
@@ -702,7 +710,7 @@ class SpotifyService(ISpotifyService):
             if self.client_id and self.client_secret:
                 try:
                     auth_header = base64.b64encode(
-                        f"{self.client_id}:{self.client_secret}".encode("utf-8")
+                        f"{self.client_id}:{self.client_secret}".encode()
                     ).decode("utf-8")
                     token_url = "https://accounts.spotify.com/api/token"
                     data = urllib.parse.urlencode({"grant_type": "client_credentials"}).encode(
@@ -721,7 +729,7 @@ class SpotifyService(ISpotifyService):
                     )
 
                     self.api_call_count += 1
-                    with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                    with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
                         res_json = json.loads(resp.read().decode("utf-8"))
                         self._access_token = res_json.get("access_token")
                         expires_in = int(res_json.get("expires_in", 3600))
@@ -747,7 +755,7 @@ class SpotifyService(ISpotifyService):
                     },
                 )
                 self.api_call_count += 1
-                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
                     res_json = json.loads(resp.read().decode("utf-8"))
                     anon_token = res_json.get("accessToken")
                     if anon_token:
@@ -768,9 +776,7 @@ class SpotifyService(ISpotifyService):
         """Chuẩn hóa một đối tượng track từ Spotify API về dict chuẩn của hệ thống."""
         track_id = item.get("id") or ""
         name = item.get("name") or ""
-        artists_list = [
-            a.get("name", "").strip() for a in item.get("artists", []) if a.get("name")
-        ]
+        artists_list = [a.get("name", "").strip() for a in item.get("artists", []) if a.get("name")]
         artist_str = ", ".join(artists_list)
 
         album = item.get("album") or {}
@@ -834,7 +840,9 @@ class SpotifyService(ISpotifyService):
         if self._quota_exceeded and now >= self._quota_reset_at:
             self._quota_exceeded = False
             self._quota_warning_logged = False
-            logger.info("🟢 [SpotifyService] Circuit Breaker: Hết thời gian phạt 429, tự động mở lại kết nối Spotify API.")
+            logger.info(
+                "🟢 [SpotifyService] Circuit Breaker: Hết thời gian phạt 429, tự động mở lại kết nối Spotify API."
+            )
 
         token = self._get_access_token()
         if token and not self._premium_required and not self._quota_exceeded:
@@ -856,7 +864,7 @@ class SpotifyService(ISpotifyService):
                         },
                     )
                     self.api_call_count += 1
-                    with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                    with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
                         data = json.loads(resp.read().decode("utf-8"))
                         items = (data.get("tracks") or {}).get("items") or []
                         results = [self._parse_track_item(it) for it in items if it]
@@ -872,7 +880,9 @@ class SpotifyService(ISpotifyService):
 
                     # Xử lý HTTP 401 Unauthorized (token hết hạn/bị thu hồi): làm mới token và thử lại
                     if e.code == 401 and attempt < max_retries:
-                        logger.info("🔄 [SpotifyService] HTTP 401: Làm mới Access Token và thử lại...")
+                        logger.info(
+                            "🔄 [SpotifyService] HTTP 401: Làm mới Access Token và thử lại..."
+                        )
                         with self._token_lock:
                             self._access_token = None
                             self._token_expires_at = 0.0
@@ -882,7 +892,11 @@ class SpotifyService(ISpotifyService):
                             continue
 
                     # Xử lý HTTP 429 Too Many Requests thông minh với Retry-After
-                    if e.code == 429 or "quota_exceeded" in err_body.lower() or "too many requests" in err_body.lower():
+                    if (
+                        e.code == 429
+                        or "quota_exceeded" in err_body.lower()
+                        or "too many requests" in err_body.lower()
+                    ):
                         retry_after = 2
                         if getattr(e, "headers", None):
                             try:
@@ -908,7 +922,7 @@ class SpotifyService(ISpotifyService):
                                 logger.warning(
                                     "⚠️ [SpotifyService] Spotify API thông báo hết hạn mức (HTTP 429: QUOTA_EXCEEDED). "
                                     "Tạm dừng gọi Spotify API trong %s giây (tự động hồi phục sau thời gian này).",
-                                    max(retry_after, 15.0)
+                                    max(retry_after, 15.0),
                                 )
                             break
                     elif e.code in (500, 502, 503, 504) and attempt < max_retries:
@@ -1002,7 +1016,7 @@ class SpotifyService(ISpotifyService):
                     },
                 )
                 self.api_call_count += 1
-                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
                     data = json.loads(resp.read().decode("utf-8"))
                     if data:
                         return self._parse_track_item(data)
@@ -1016,7 +1030,7 @@ class SpotifyService(ISpotifyService):
                 oembed_url,
                 headers={"User-Agent": "Mozilla/5.0"},
             )
-            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
                 data = json.loads(resp.read().decode("utf-8"))
                 raw_title = data.get("title", "")
                 title = raw_title
@@ -1082,7 +1096,9 @@ class SpotifyService(ISpotifyService):
             raw_artists = cand.get("artists_list") or [
                 p.strip() for p in str(cand.get("artist", "")).split(",") if p.strip()
             ]
-            cand_artists_list = [_clean_str(_strip_artist_prefix(a)) for a in raw_artists if _clean_str(a)]
+            cand_artists_list = [
+                _clean_str(_strip_artist_prefix(a)) for a in raw_artists if _clean_str(a)
+            ]
             cand_artist_tokens: set[str] = set()
             cand_artists_nospace: set[str] = set()
             for a in cand_artists_list:
@@ -1271,7 +1287,7 @@ class SpotifyService(ISpotifyService):
 
     def batch_search_tracks(
         self,
-        queries: list[dict[str, Any] | str],
+        queries: Sequence[dict[str, Any] | str],
         max_workers: int = SPOTIFY_BATCH_WORKERS,
         on_progress: Callable[[int, int, dict[str, Any]], None] | None = None,
         stop_check: Callable[[], bool] | None = None,
@@ -1291,10 +1307,7 @@ class SpotifyService(ISpotifyService):
             raw_meta: dict[str, Any] = {}
             if isinstance(item, dict):
                 q = str(
-                    item.get("query")
-                    or item.get("title")
-                    or item.get("track_title")
-                    or ""
+                    item.get("query") or item.get("title") or item.get("track_title") or ""
                 ).strip()
                 artist = str(item.get("artist") or "").strip()
                 raw_meta = dict(item)
@@ -1345,14 +1358,15 @@ class SpotifyService(ISpotifyService):
                 and match_res.get("spotify_url")
                 and not str(match_res.get("id", "")).startswith("search_fallback")
             )
-            final_spotify_url = match_res.get("spotify_url") if is_official_found else None
-            final_spotify_id = match_res.get("id") if is_official_found else None
-            final_spotify_title = match_res.get("title") if is_official_found else None
-            final_spotify_artist = match_res.get("artist") if is_official_found else None
-            final_spotify_album = match_res.get("album") if is_official_found else None
-            final_release_date = match_res.get("release_date") if is_official_found else None
-            final_isrc = match_res.get("isrc") if is_official_found else None
-            final_score = match_res.get("match_score", 1.0) if is_official_found else 0.0
+            matched = match_res if is_official_found and match_res is not None else {}
+            final_spotify_url = matched.get("spotify_url")
+            final_spotify_id = matched.get("id")
+            final_spotify_title = matched.get("title")
+            final_spotify_artist = matched.get("artist")
+            final_spotify_album = matched.get("album")
+            final_release_date = matched.get("release_date")
+            final_isrc = matched.get("isrc")
+            final_score = matched.get("match_score", 1.0) if is_official_found else 0.0
 
             return {
                 "index": i + 1,
@@ -1366,10 +1380,10 @@ class SpotifyService(ISpotifyService):
                 "spotify_url": final_spotify_url,
                 "spotify_isrc": final_isrc,
                 "match_score": final_score,
-                "cover_url": match_res.get("cover_url") if is_official_found else None,
-                "duration_sec": match_res.get("duration_sec", 0.0) if is_official_found else 0.0,
-                "popularity": match_res.get("popularity", 0) if is_official_found else 0,
-                "embed_url": match_res.get("embed_url") if is_official_found else None,
+                "cover_url": matched.get("cover_url"),
+                "duration_sec": matched.get("duration_sec", 0.0) if is_official_found else 0.0,
+                "popularity": matched.get("popularity", 0) if is_official_found else 0,
+                "embed_url": matched.get("embed_url"),
                 "is_found": is_official_found,
                 "is_search_link": False,
                 "raw_input_meta": raw_m,

@@ -46,8 +46,16 @@ RUN chmod +x /usr/local/bin/deno
 WORKDIR /app
 
 # Install dependencies using uv and uv.lock for 100% reproducible and ultra-fast builds
+# Remove unused system pip/setuptools/wheel/ensurepip from base image to eliminate vendored CVEs
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-cache
+RUN uv sync --frozen --no-dev --no-cache \
+    && rm -rf /usr/local/lib/python3.11/site-packages/setuptools* \
+              /usr/local/lib/python3.11/site-packages/wheel* \
+              /usr/local/lib/python3.11/site-packages/pip* \
+              /usr/local/lib/python3.11/site-packages/_distutils_hack* \
+              /usr/local/lib/python3.11/site-packages/pkg_resources* \
+              /usr/local/lib/python3.11/ensurepip \
+              /usr/local/bin/pip*
 
 # Copy application source code
 COPY .streamlit/ ./.streamlit/

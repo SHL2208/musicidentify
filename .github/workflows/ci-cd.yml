@@ -147,7 +147,7 @@ jobs:
           echo "ref=${REGISTRY}/${REPO_LOWER}:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build Docker image locally for scanning & smoke tests
         uses: docker/build-push-action@v6

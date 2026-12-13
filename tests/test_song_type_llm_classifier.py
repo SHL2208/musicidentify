@@ -82,3 +82,19 @@ def test_llm_classifier_graceful_failure_returns_empty():
     clf = SongTypeLLMClassifier(api_keys=["k1"], client_factory=failing_factory)
     res = clf.classify_batch([LLMTrackInput(index=0, title="Test", artist="A")])
     assert res == {}
+
+
+def test_llm_prompt_includes_genre_remix_and_batch_cover_guidance():
+    prompt = SongTypeLLMClassifier._build_prompt(
+        [
+            LLMTrackInput(
+                index=0,
+                title="Kỳ Vọng Sai Lầm",
+                artist="Cổ Lệ Na",
+                prior_hint="Cùng nghệ sĩ này có 1/2 bài khác trong lô đã xác định là COVER",
+            )
+        ]
+    )
+    assert "RnB Soul" in prompt
+    assert "Rumba" in prompt
+    assert "ALBUM COVER" in prompt

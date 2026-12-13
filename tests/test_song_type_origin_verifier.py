@@ -201,3 +201,53 @@ def test_origin_verifier_deezer_rank_fallback_and_itunes_circuit_breaker(tmp_pat
     prev_itunes_calls = itunes_calls
     verifier.verify("Unknown Track 2", "Artist Z")
     assert itunes_calls == prev_itunes_calls
+
+
+def test_p1_no_early_exit_original_for_recent_single_or_variant_bracket(tmp_path):
+    cache = SongTypeCacheService(db_path=tmp_path / "st_cache_p1.sqlite")
+    itunes_calls = 0
+
+    def fake_get(url: str):
+        nonlocal itunes_calls
+        if "api.deezer.com" in url:
+            return {
+                "data": [
+                    {
+                        "title": "Kỳ Vọng Sai Lầm",
+                        "artist": {"name": "Cổ Lệ Na"},
+                        "rank": 12000,
+                        "link": "https://www.deezer.com/track/555",
+                    }
+                ]
+            }
+        if "itunes.apple.com" in url:
+            itunes_calls += 1
+            return {
+                "results": [
+                    {
+                        "trackName": "Kỳ Vọng Sai Lầm",
+                        "artistName": "Cổ Lệ Na",
+                        "releaseDate": "2026-12-01T00:00:00Z",
+                        "trackViewUrl": "https://music.apple.com/vn/album/555",
+                    }
+                ]
+            }
+        return {}
+
+    verifier = PublicOriginVerifier(
+        cache_service=cache,
+        deezer_max_cps=100.0,
+        itunes_max_cps=100.0,
+        http_getter=fake_get,
+    )
+
+    # Single recent self-release với rank thấp -> phải gọi iTunes và đẩy sang Gemini thay vì chốt ORIGINAL
+    v_recent = verifier.verify("Kỳ Vọng Sai Lầm", "Cổ Lệ Na", release_date="2026-12-02")
+    assert itunes_calls == 1
+    assert v_recent.song_type == SongType.UNCERTAIN
+    assert v_recent.needs_llm_confirmation is True
+
+    # Tiêu đề có ngoặc variant lạ -> không được tự chốt ORIGINAL ở Tầng 2
+    v_var = verifier.verify("Kỳ Vọng Sai Lầm (Acoustic Ballad)", "Cổ Lệ Na")
+    assert v_var.song_type == SongType.UNCERTAIN
+    assert v_var.needs_llm_confirmation is True

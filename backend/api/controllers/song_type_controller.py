@@ -101,21 +101,17 @@ class SongTypeController:
                 for _, row in orig_df.iterrows():
                     t_val = (
                         str(row[title_col]).strip()
-                        if title_col and pd.notna(row[title_col])
+                        if title_col is not None and pd.notna(row[title_col])
                         else ""
                     )
                     if not t_val or t_val.lower() in ("nan", "none"):
                         continue
                     a_val = (
                         str(row[artist_col]).strip()
-                        if artist_col and pd.notna(row[artist_col])
+                        if artist_col is not None and pd.notna(row[artist_col])
                         else ""
                     )
-                    gt_val = (
-                        str(row[gt_col]).strip()
-                        if gt_col and pd.notna(row[gt_col])
-                        else None
-                    )
+                    gt_val = str(row[gt_col]).strip() if gt_col and pd.notna(row[gt_col]) else None
                     rel_val: str | None = None
                     if release_date_col and pd.notna(row[release_date_col]):
                         raw_rel = row[release_date_col]
@@ -124,7 +120,11 @@ class SongTypeController:
                         else:
                             s_rel = str(raw_rel).strip()
                             if s_rel and s_rel.lower() not in ("nan", "none", "nat"):
-                                rel_val = s_rel[:10] if len(s_rel) >= 10 and s_rel[:4].isdigit() else s_rel
+                                rel_val = (
+                                    s_rel[:10]
+                                    if len(s_rel) >= 10 and s_rel[:4].isdigit()
+                                    else s_rel
+                                )
                     idx_counter += 1
                     request_items.append(
                         SongTypeRequestItem(

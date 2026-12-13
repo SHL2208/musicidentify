@@ -246,9 +246,7 @@ class SongTypeBatchJobManager:
                 job.finish_time = time.time()
                 job.phase = "DONE"
                 job.status = (
-                    SongTypeJobStatus.STOPPED
-                    if job.stop_requested
-                    else SongTypeJobStatus.COMPLETED
+                    SongTypeJobStatus.STOPPED if job.stop_requested else SongTypeJobStatus.COMPLETED
                 )
         except Exception as exc:
             logger.exception("Lỗi trong luồng ngầm SongTypeBatchJob %s: %s", job.job_id, exc)

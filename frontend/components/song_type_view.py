@@ -10,7 +10,6 @@ Hoạt động hoàn toàn bằng metadata (0 tải audio, 0% quota Spotify API)
 from __future__ import annotations
 
 import time
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -66,7 +65,7 @@ def _render_single_result_card(res: SongTypeResult) -> None:
             </div>
             <div style="margin-top:10px;color:#1e293b;font-size:0.93rem;">
                 <b>Bài hát:</b> {res.input_title} &nbsp;|&nbsp;
-                <b>Nghệ sĩ:</b> {res.input_artist or '—'} &nbsp;|&nbsp;
+                <b>Nghệ sĩ:</b> {res.input_artist or "—"} &nbsp;|&nbsp;
                 <b>Độ tin cậy:</b> {res.confidence * 100:.0f}% &nbsp;|&nbsp;
                 <b>Nguồn:</b> <code>{res.source.value}</code>
             </div>
@@ -326,9 +325,7 @@ def render_song_type_view(client: BackendClient) -> None:
 
     active_job_id = st.session_state.get("song_type_batch_job_id")
     snap = client.get_song_type_batch_snapshot(active_job_id) if active_job_id else None
-    is_running = bool(
-        snap and snap.status in (SongTypeJobStatus.QUEUED, SongTypeJobStatus.RUNNING)
-    )
+    is_running = bool(snap and snap.status in (SongTypeJobStatus.QUEUED, SongTypeJobStatus.RUNNING))
 
     col_start, col_stop, col_clear = st.columns([2, 1, 1])
     with col_start:

@@ -96,3 +96,35 @@ def test_rule_engine_mashup_fullmix_and_wdm_artist_guard():
     # Liên khúc có Remix -> vẫn chốt REMIX ngay ở Tầng 1
     res_lk_remix = engine.classify("Lk Nhạc Trẻ (Vinahouse Remix)", "DJ")
     assert res_lk_remix.song_type == SongType.REMIX
+
+
+def test_rule_engine_p0_live_precedence_artist_guard_and_genre_remix():
+    engine = SongTypeRuleEngine(catalog_repo=None)
+
+    # LIVE ưu tiên trước 'version' (REMIX_PATTERN) và 'live acoustic' (COVER_KEYWORD_PATTERN)
+    res_live_ver = engine.classify("VESO0 (Live Version)", "Ngọc Dolil, Xám, M.A.D Live")
+    assert res_live_ver.song_type == SongType.LIVE
+
+    res_live_ac = engine.classify("Lệ Thuộc (Live Acoustic)", "AhuiiMusic")
+    assert res_live_ac.song_type == SongType.LIVE
+
+    # Nghệ danh 'Ca Sĩ Giấu Mặt' không bị bắt nhầm thành COVER ở Tầng 1
+    res_csgm = engine.classify("Ly Biệt", "Đào Nguyễn Ánh, Ca Sĩ Giấu Mặt")
+    assert res_csgm.song_type == SongType.UNCERTAIN
+
+    # Nghệ sĩ có chữ 'Cover' rõ ràng vẫn bắt COVER
+    res_enny = engine.classify("Cả Đời Này Nợ Em", "Enny Cover, WDM, HT Vocal")
+    assert res_enny.song_type == SongType.COVER
+
+    # Bản phối đổi thể loại trong ngoặc -> REMIX
+    for title in (
+        "Nhắn Nhủ (RnB Soul)",
+        "Chuyện Không Mong Muốn (Rumba)",
+        "Rước Em Làm Dâu (Cha Cha Cha)",
+        "Thương Từng Phút Giây (Pop Ballad)",
+        'IDNAT (MIXSET "SAY HI" #1)',
+        "NOEL ANH CƯỚI AI (Deluxe)",
+        "Cứ Đi Rồi Sẽ Đến (Binie Slap House)",
+        "Cứ Đi Rồi Sẽ Đến (Cinematic)",
+    ):
+        assert engine.classify(title, "Ca Sĩ A").song_type == SongType.REMIX, title

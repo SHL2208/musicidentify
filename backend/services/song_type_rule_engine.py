@@ -32,9 +32,28 @@ EXTRA_REMIX_TITLE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+GENRE_REMIX_PAREN_PATTERN = re.compile(
+    r"[\(\[]\s*[^\)\]]*\b("
+    r"rnb\s*soul|pop\s*ballad|rumba|cha\s*cha\s*cha|slap\s*house|"
+    r"cinematic|mixset|deluxe|pop"
+    r")\b[^\)\]]*[\)\]]",
+    re.IGNORECASE,
+)
+
 LIVE_STRICT_PATTERN = re.compile(
     r"\b(live\s*session|live\s*at|live\s*concert|live\s*performance|live\s*version|live\s*ver|"
-    r"trực\s*tiếp|truc\s*tiep|sân\s*khấu|san\s*khau|\blive\b)\b",
+    r"live\s*acoustic|live\s*band|trực\s*tiếp|truc\s*tiep|sân\s*khấu|san\s*khau|\blive\b)\b",
+    re.IGNORECASE,
+)
+
+EXPLICIT_COVER_TITLE_PATTERN = re.compile(
+    r"\b(cover|hát\s*lại|hat\s*lai|cover\s*by|ft\.?\s*cover|hát\s*karaoke|"
+    r"acoustic\s*cover|tập\s*hát|hát\s*nhép|ai\s*cover|cover\s*version|người\s*hát\s*sau)\b",
+    re.IGNORECASE,
+)
+
+ARTIST_COVER_KEYWORD_PATTERN = re.compile(
+    r"\b(cover|hát\s*lại|hat\s*lai|ai\s*cover|tập\s*hát|phòng\s*trà)\b",
     re.IGNORECASE,
 )
 
@@ -94,13 +113,33 @@ class SongTypeRuleEngine:
             self.catalog_repo.get_specialized_cover_channels() if self.catalog_repo else set()
         )
 
-        # 1. Kiểm tra từ khóa Cover vs Explicit Remix trên tiêu đề
+        # 1. Kiểm tra từ khóa Cover / Explicit Remix / Live trên tiêu đề
         cover_match = COVER_KEYWORD_PATTERN.search(title_lower) or COVER_KEYWORD_PATTERN.search(
             title_unacc
         )
+        explicit_cover_match = EXPLICIT_COVER_TITLE_PATTERN.search(
+            title_lower
+        ) or EXPLICIT_COVER_TITLE_PATTERN.search(title_unacc)
         explicit_remix_match = EXPLICIT_REMIX_PATTERN.search(
             title_lower
         ) or EXPLICIT_REMIX_PATTERN.search(title_unacc)
+        live_title_match = (
+            LIVE_STRICT_PATTERN.search(title_lower)
+            or LIVE_STRICT_PATTERN.search(title_unacc)
+            or LIVE_ORIGINAL_PATTERN.search(title_lower)
+        )
+
+        # 1a. Ưu tiên LIVE trên tiêu đề trước REMIX_PATTERN/live_acoustic khi không có từ khóa Remix/Cover rõ ràng
+        if live_title_match and not explicit_remix_match and not explicit_cover_match:
+            kw = live_title_match.group(0).strip()
+            return RuleVerdict(
+                song_type=SongType.LIVE,
+                confidence=0.92,
+                source=DecisionSource.RULE_KEYWORD,
+                reasons=[f"Tiêu đề chứa từ khóa bản thu trực tiếp ('{kw}')"],
+                original_artist=a_clean or None,
+                original_title=t_clean,
+            )
 
         if cover_match and not explicit_remix_match:
             kw = cover_match.group(0).strip()
@@ -112,7 +151,7 @@ class SongTypeRuleEngine:
                 original_title=t_clean,
             )
 
-        # 2. Từ khóa Remix trên tiêu đề (kể cả ca xung đột như 'Lofi Cover' -> ưu tiên REMIX)
+        # 2. Từ khóa Remix trên tiêu đề (kể cả ca xung đột như 'Lofi Cover' hoặc bản phối đổi thể loại trong ngoặc)
         remix_title_match = (
             REMIX_PATTERN.search(title_lower)
             or REMIX_PATTERN.search(title_unacc)
@@ -120,6 +159,8 @@ class SongTypeRuleEngine:
             or EXPLICIT_REMIX_PATTERN.search(title_unacc)
             or EXTRA_REMIX_TITLE_PATTERN.search(title_lower)
             or EXTRA_REMIX_TITLE_PATTERN.search(title_unacc)
+            or GENRE_REMIX_PAREN_PATTERN.search(title_lower)
+            or GENRE_REMIX_PAREN_PATTERN.search(title_unacc)
         )
         if remix_title_match:
             kw = remix_title_match.group(0).strip()
@@ -149,30 +190,12 @@ class SongTypeRuleEngine:
                     original_title=t_clean,
                 )
 
-        # 4. Từ khóa LIVE trên tiêu đề (tách riêng nhãn LIVE khi không có từ khóa Cover/Remix)
-        live_title_match = (
-            LIVE_STRICT_PATTERN.search(title_lower)
-            or LIVE_STRICT_PATTERN.search(title_unacc)
-            or LIVE_ORIGINAL_PATTERN.search(title_lower)
-        )
-        if live_title_match:
-            kw = live_title_match.group(0).strip()
-            return RuleVerdict(
-                song_type=SongType.LIVE,
-                confidence=0.92,
-                source=DecisionSource.RULE_KEYWORD,
-                reasons=[f"Tiêu đề chứa từ khóa bản thu trực tiếp ('{kw}')"],
-                original_artist=a_clean or None,
-                original_title=t_clean,
-            )
-
-        # 5. Từ khóa Remix / Cover trên tên nghệ sĩ (dùng EXPLICIT_REMIX_PATTERN để tránh false-positive kiểu WDM)
+        # 4. Từ khóa Remix / Cover / Live trên tên nghệ sĩ (dùng pattern chặt để tránh false-positive kiểu WDM, Ca Sĩ Giấu Mặt)
         artist_lower = a_clean.lower()
         artist_unacc = remove_accents(a_clean)
-        remix_comb_match = (
-            EXPLICIT_REMIX_PATTERN.search(artist_lower)
-            or EXPLICIT_REMIX_PATTERN.search(artist_unacc)
-        )
+        remix_comb_match = EXPLICIT_REMIX_PATTERN.search(
+            artist_lower
+        ) or EXPLICIT_REMIX_PATTERN.search(artist_unacc)
         if remix_comb_match:
             kw = remix_comb_match.group(0).strip()
             return RuleVerdict(
@@ -184,22 +207,22 @@ class SongTypeRuleEngine:
                 original_title=t_clean,
             )
 
-        cover_comb_match = COVER_KEYWORD_PATTERN.search(
-            combined_lower
-        ) or COVER_KEYWORD_PATTERN.search(combined_unacc)
-        if cover_comb_match:
-            kw = cover_comb_match.group(0).strip()
+        cover_artist_match = ARTIST_COVER_KEYWORD_PATTERN.search(
+            artist_lower
+        ) or ARTIST_COVER_KEYWORD_PATTERN.search(artist_unacc)
+        if cover_artist_match:
+            kw = cover_artist_match.group(0).strip()
             return RuleVerdict(
                 song_type=SongType.COVER,
                 confidence=0.88,
                 source=DecisionSource.RULE_KEYWORD,
-                reasons=[f"Thông tin bài/nghệ sĩ chứa từ khóa Cover ('{kw}')"],
+                reasons=[f"Thông tin nghệ sĩ chứa từ khóa Cover ('{kw}')"],
                 original_title=t_clean,
             )
 
-        live_comb_match = LIVE_STRICT_PATTERN.search(combined_lower) or LIVE_ORIGINAL_PATTERN.search(
+        live_comb_match = LIVE_STRICT_PATTERN.search(
             combined_lower
-        )
+        ) or LIVE_ORIGINAL_PATTERN.search(combined_lower)
         if live_comb_match:
             kw = live_comb_match.group(0).strip()
             return RuleVerdict(
@@ -232,7 +255,9 @@ class SongTypeRuleEngine:
                         song_type=SongType.ORIGINAL,
                         confidence=0.92,
                         source=DecisionSource.CATALOG,
-                        reasons=[f"Khớp ca sĩ gốc '{orig_singer}' của bài '{song_name}' trong Catalog"],
+                        reasons=[
+                            f"Khớp ca sĩ gốc '{orig_singer}' của bài '{song_name}' trong Catalog"
+                        ],
                         original_artist=orig_singer,
                         original_title=song_name,
                     )

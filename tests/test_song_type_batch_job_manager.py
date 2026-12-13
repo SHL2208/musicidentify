@@ -27,7 +27,9 @@ def _make_service() -> SongTypeService:
 def test_batch_job_manager_lifecycle_and_ttl():
     mgr = SongTypeBatchJobManager(song_type_service=_make_service(), job_ttl_seconds=1.0)
     items = [
-        SongTypeRequestItem(index=1, title="Song A (Remix)", artist="DJ", ground_truth="Remake/Remix"),
+        SongTypeRequestItem(
+            index=1, title="Song A (Remix)", artist="DJ", ground_truth="Remake/Remix"
+        ),
         SongTypeRequestItem(index=2, title="Song B (Cover)", artist="Singer", ground_truth="Cover"),
         SongTypeRequestItem(index=3, title="Song C (Live)", artist="Band", ground_truth="Live"),
     ]
@@ -82,7 +84,9 @@ def test_batch_job_manager_stop_request():
         cache_service=None,
     )
     mgr = SongTypeBatchJobManager(song_type_service=svc)
-    items = [SongTypeRequestItem(index=i, title=f"Track {i} (Cover)", artist="A") for i in range(1, 20)]
+    items = [
+        SongTypeRequestItem(index=i, title=f"Track {i} (Cover)", artist="A") for i in range(1, 20)
+    ]
     job_id = mgr.submit_job(items=items, use_public_lookup=False, use_gemini=False)
     time.sleep(0.12)
     assert mgr.stop_job(job_id) is True

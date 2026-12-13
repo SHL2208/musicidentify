@@ -101,9 +101,7 @@ class SongTypeCacheService:
                         """
                     )
                     now = time.time()
-                    conn.execute(
-                        "DELETE FROM song_type_result_cache WHERE expires_at < ?;", (now,)
-                    )
+                    conn.execute("DELETE FROM song_type_result_cache WHERE expires_at < ?;", (now,))
                     conn.execute("DELETE FROM origin_lookup_cache WHERE expires_at < ?;", (now,))
         except Exception as exc:
             logger.warning("⚠️ [SongTypeCacheService] Không thể khởi tạo SQLite Cache: %s", exc)
@@ -203,7 +201,7 @@ class SongTypeCacheService:
                     chunk = keys[start : start + 500]
                     placeholders = ",".join("?" for _ in chunk)
                     rows = conn.execute(
-                        f"SELECT cache_key, data, expires_at FROM song_type_result_cache "
+                        f"SELECT cache_key, data, expires_at FROM song_type_result_cache "  # nosec B608
                         f"WHERE cache_key IN ({placeholders});",
                         chunk,
                     ).fetchall()
@@ -242,7 +240,14 @@ class SongTypeCacheService:
                 update={"index": 0, "ground_truth": None, "is_correct": None}
             )
             rows_to_insert.append(
-                (key, title.strip(), (artist or "").strip(), cache_obj.model_dump_json(), now, expires_at)
+                (
+                    key,
+                    title.strip(),
+                    (artist or "").strip(),
+                    cache_obj.model_dump_json(),
+                    now,
+                    expires_at,
+                )
             )
         if not rows_to_insert:
             return
@@ -281,9 +286,7 @@ class SongTypeCacheService:
             logger.debug("Lỗi đọc origin_lookup_cache: %s", exc)
             return False, []
 
-    def set_origin_candidates(
-        self, core_title: str, candidates: list[OriginCandidate]
-    ) -> None:
+    def set_origin_candidates(self, core_title: str, candidates: list[OriginCandidate]) -> None:
         if not (core_title or "").strip():
             return
         key = self.compute_origin_key(core_title)

@@ -144,15 +144,15 @@ class SongTypeLLMClassifier:
             "Nhạc Hoa lời Việt, US-UK, K-Pop).\n"
             "Hãy phân loại từng bài hát dưới đây vào đúng 1 trong 5 nhãn:\n"
             "- ORIGINAL: Tác phẩm chính chủ do ca sĩ/nghệ sĩ gốc phát hành (bao gồm các ca khúc mới của nghệ sĩ indie/trẻ).\n"
-            "- REMIX: Bản phối lại / làm lại (Remake, Remix, EDM, Vinahouse, Lofi, Slowed, Speed up, Mashup, Beat/Instrumental).\n"
-            "- COVER: Bản hát lại của ca sĩ khác (kể cả khi tiêu đề KHÔNG ghi chữ 'cover' nhưng bài hát thực sự là bản hát lại của một ca khúc nổi tiếng/kinh điển của nghệ sĩ khác).\n"
-            "- LIVE: Bản thu âm trực tiếp tại sân khấu / concert / live session của ca sĩ gốc.\n"
+            "- REMIX: Bản phối lại / làm lại (Remake, Remix, EDM, Vinahouse, Lofi, Slowed, Speed up, Mashup, Beat/Instrumental, hoặc bản phối đổi thể loại trong ngoặc như Rumba, Cha Cha Cha, RnB Soul, Pop Ballad, Slap House, Cinematic, Mixset, Deluxe).\n"
+            "- COVER: Bản hát lại của ca sĩ khác (kể cả khi tiêu đề KHÔNG ghi chữ 'cover' nhưng bài hát thực sự là bản hát lại của một ca khúc nổi tiếng/kinh điển V-Pop, Bolero, Nhạc Hoa lời Việt, US-UK, K-Pop của nghệ sĩ khác).\n"
+            "- LIVE: Bản thu âm trực tiếp tại sân khấu / concert / live session / live acoustic của ca sĩ gốc.\n"
             "- UNCERTAIN: Thực sự xung đột/mơ hồ không đủ căn cứ chắc chắn (chỉ dùng khi confidence < 0.60).\n\n"
             "NGUYÊN TẮC QUAN TRỌNG:\n"
             "1. PHÂN BIỆT TÊN BÀI NGẮN VS TÊN BÀI DÀI ĐẶC TRƯNG:\n"
             "   - Chỉ áp dụng cảnh giác 'trùng tên ngẫu nhiên' cho tên bài NGẮN/PHỔ THÔNG (1–3 từ, VD: 'Xa', 'Phantom', 'An Nhiên', 'Mưa').\n"
-            "   - Với TÊN BÀI DÀI, ĐẶC TRƯNG (>= 5 từ) trùng khớp hoàn toàn với một bản phát hành trước đó của nghệ sĩ khác (VD: 'Để Trả Lời Một Câu Hỏi', 'The House That Built Me', 'Việt Nam Phật Giáo Sáng Ngời Hào Quang'), hoặc trùng với ca khúc Bolero / V-Pop / US-UK / K-Pop hit kinh điển -> KHÔNG suy diễn là trùng tên ngẫu nhiên; hãy phân loại COVER (trừ khi nghệ sĩ đầu vào chính là ca sĩ gốc).\n"
-            "2. NGHỆ SĨ DẠNG KÊNH / STUDIO PHÁT HÀNH LẠI ('Media', 'Music', 'Channel', 'Studio', 'Entertainment'...): có xác suất cao phát hành bản hát lại/tổng hợp; hãy đối chiếu kỹ với 'public_catalog_candidates' và kiến thức âm nhạc thay vì mặc định ORIGINAL.\n"
+            "   - Với TÊN BÀI DÀI, ĐẶC TRƯNG (>= 4 từ) trùng khớp với ca khúc V-Pop / Bolero / Nhạc Hoa lời Việt / US-UK / K-Pop đã nổi tiếng trước đó của nghệ sĩ khác (VD: 'Hoa Nở Không Màu', 'Kỳ Vọng Sai Lầm', 'Ngày Mai Em Đi Mất', 'Sau Lưng Anh Có Ai Kìa', 'Chúng Ta Là Gì Của Nhau', 'Nỗi Buồn Chim Sáo') -> KHÔNG suy diễn là trùng tên ngẫu nhiên; hãy phân loại COVER (trừ khi nghệ sĩ đầu vào chính là ca sĩ gốc).\n"
+            "2. NGHỆ SĨ DẠNG KÊNH / STUDIO PHÁT HÀNH LẠI ('Media', 'Music', 'Channel', 'Studio', 'Entertainment'...) HOẶC CÓ GỢI Ý ALBUM COVER TRONG 'note' (cùng nghệ sĩ có bài khác đã xác định COVER trong lô, hoặc cùng tên bài xuất hiện ở nhiều nghệ sĩ trong cùng lô): kiểm tra thật kỹ ca sĩ gốc theo kiến thức âm nhạc thay vì mặc định ORIGINAL.\n"
             "3. LIÊN KHÚC ('Lk', 'Liên khúc', 'Medley'): nếu chắc chắn hát lại liên khúc bài của nghệ sĩ khác -> COVER; nếu chắc chắn ca sĩ tự hát liên khúc hit của chính mình -> ORIGINAL; nếu KHÔNG CHẮC CHẮN -> lập tức gán UNCERTAIN (confidence < 0.60).\n"
             "4. DÂN CA / QUAN HỌ / CHÈO CỔ / CẢI LƯƠNG / NHẠC TRUYỀN THỐNG (không có tác giả/ca sĩ gốc hiện đại cụ thể do nghệ sĩ thể hiện lại) -> gán UNCERTAIN (confidence < 0.60) để người duyệt xác nhận, không ép sang ORIGINAL hay COVER.\n"
             "5. Nếu là bài hát mới của nghệ sĩ trẻ/indie chỉ trùng tên bài ngắn/vô danh hoặc khác hẳn thể loại/ngôn ngữ -> phân loại ORIGINAL.\n"
@@ -238,7 +238,10 @@ class SongTypeLLMClassifier:
         """Phân loại danh sách bài hát theo từng lô batch_size, chạy song song theo pool API keys."""
         if not items:
             return {}
-        chunks = [items[start : start + self.batch_size] for start in range(0, len(items), self.batch_size)]
+        chunks = [
+            items[start : start + self.batch_size]
+            for start in range(0, len(items), self.batch_size)
+        ]
         if len(chunks) == 1:
             return self._classify_chunk(chunks[0], start_key_idx=0)
 

@@ -25,7 +25,9 @@ class _StubOriginVerifier:
     def lookup_candidates(self, core_title: str):
         return []
 
-    def verify(self, title: str, artist: str = "", release_date: str | None = None) -> OriginVerdict:
+    def verify(
+        self, title: str, artist: str = "", release_date: str | None = None
+    ) -> OriginVerdict:
         self.calls += 1
         return self.mapping.get(
             title,
@@ -115,10 +117,16 @@ def test_song_type_service_cascaded_pipeline_and_cache(tmp_path):
     )
 
     items = [
-        SongTypeRequestItem(index=1, title="Hit (Vinahouse Remix)", artist="DJ", ground_truth="Remake/Remix"),
+        SongTypeRequestItem(
+            index=1, title="Hit (Vinahouse Remix)", artist="DJ", ground_truth="Remake/Remix"
+        ),
         SongTypeRequestItem(index=2, title="Bài Gốc Rõ", artist="Ca Sĩ A", ground_truth="Original"),
-        SongTypeRequestItem(index=3, title="Bài Hát Tiêu Đề Trơn", artist="Ca Sĩ B", ground_truth="Cover"),
-        SongTypeRequestItem(index=4, title="Đêm Nhạc (Live)", artist="Ca Sĩ C", ground_truth="Live"),
+        SongTypeRequestItem(
+            index=3, title="Bài Hát Tiêu Đề Trơn", artist="Ca Sĩ B", ground_truth="Cover"
+        ),
+        SongTypeRequestItem(
+            index=4, title="Đêm Nhạc (Live)", artist="Ca Sĩ C", ground_truth="Live"
+        ),
     ]
 
     results = svc.classify_batch(items, use_public_lookup=True, use_gemini=True)
@@ -163,3 +171,40 @@ def test_song_type_service_rule_only_toggle_marks_needs_review(tmp_path):
     assert res.needs_review is True
     assert origin.calls == 0
     assert llm.calls == 0
+
+
+def test_song_type_service_p2_batch_context_hints_passed_to_llm(tmp_path):
+    captured_inputs = []
+
+    class _CapturingLLM:
+        batch_size = 10
+
+        def classify_batch(self, items):
+            captured_inputs.extend(items)
+            return {
+                it.index: LLMVerdict(
+                    index=it.index,
+                    song_type=SongType.COVER,
+                    confidence=0.88,
+                    reason_vi="Nhận diện qua ngữ cảnh lô.",
+                )
+                for it in items
+            }
+
+    cache = SongTypeCacheService(db_path=tmp_path / "svc_cache_p2.sqlite")
+    rule = SongTypeRuleEngine(catalog_repo=None)
+    origin = _StubOriginVerifier({})
+    llm = _CapturingLLM()
+    svc = SongTypeService(rule, origin, llm, cache_service=cache)
+
+    items = [
+        SongTypeRequestItem(index=1, title="Hoa Nở Không Màu (Cover)", artist="Cổ Lệ Na"),
+        SongTypeRequestItem(index=2, title="Kỳ Vọng Sai Lầm", artist="Cổ Lệ Na"),
+        SongTypeRequestItem(index=3, title="Tia Sáng Rơi Xuống Sinh Mệnh", artist="F47"),
+        SongTypeRequestItem(index=4, title="Tia Sáng Rơi Xuống Sinh Mệnh", artist="Nita Phạm"),
+    ]
+    svc.classify_batch(items, use_public_lookup=True, use_gemini=True)
+
+    hints_by_title = {(it.title, it.artist): it.prior_hint for it in captured_inputs}
+    assert "album cover" in hints_by_title[("Kỳ Vọng Sai Lầm", "Cổ Lệ Na")].lower()
+    assert "2 nghệ sĩ khác nhau" in hints_by_title[("Tia Sáng Rơi Xuống Sinh Mệnh", "F47")]

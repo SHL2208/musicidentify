@@ -9,7 +9,6 @@ Hoàn toàn KHÔNG tiêu tốn quota Spotify API:
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import threading
@@ -19,8 +18,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import date
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, cast
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -50,6 +50,13 @@ CHANNEL_STUDIO_ARTIST_PATTERN = re.compile(
     r"\b(media|music|channel|studio|official|entertainment|records|production|productions|tv|audio)\b",
     re.IGNORECASE,
 )
+BENIGN_BRACKET_PATTERN = re.compile(
+    r"\b(official|mv|music\s*video|lyric|lyrics|audio|ost|soundtrack|theme\s*song|"
+    r"feat\.?|ft\.?|featuring|intro|outro|interlude|original)\b",
+    re.IGNORECASE,
+)
+RECENT_SELF_RELEASE_WINDOW_DAYS = 180
+HIGH_CONFIDENCE_DEEZER_RANK = 150000
 
 
 class _RatePacer:
@@ -136,6 +143,32 @@ def _parse_year(release_date: str) -> int | None:
     return yr if 1900 <= yr <= 2100 else None
 
 
+def _is_recent_self_release(cand_date: str | None, input_date: str | None) -> bool:
+    """Kiểm tra ứng viên có ngày phát hành gần trùng hoặc muộn hơn input_release_date không."""
+    if not cand_date or not input_date:
+        return False
+    try:
+        c_dt = date.fromisoformat(cand_date)
+        i_dt = date.fromisoformat(input_date)
+    except ValueError:
+        return False
+    return (i_dt - c_dt).days < RECENT_SELF_RELEASE_WINDOW_DAYS
+
+
+def _has_variant_bracket(title: str) -> bool:
+    """Phát hiện ngoặc chứa hậu tố phiên bản/thể loại chưa rõ (không phải tag metadata thông thường)."""
+    for match in BRACKET_PATTERN.findall(str(title or "")):
+        inner = match[1:-1].strip()
+        if not inner:
+            continue
+        if BENIGN_BRACKET_PATTERN.search(inner):
+            continue
+        # Chỉ cảnh giác các hậu tố chữ Latin ngắn có khả năng là tag phối khí/phiên bản
+        if re.fullmatch(r"[A-Za-z0-9À-ỹ\s\-&+#\"']{2,30}", inner):
+            return True
+    return False
+
+
 def _artists_match(input_artist: str, cand_artist: str) -> bool:
     """Kiểm tra nghệ sĩ đầu vào có trùng khớp nghệ sĩ của ứng viên không."""
     if not input_artist or not cand_artist:
@@ -220,7 +253,11 @@ class PublicOriginVerifier:
         resp = self._get_session().get(url, timeout=self.http_timeout)
         if resp.status_code in (403, 429):
             raise urllib.error.HTTPError(
-                url, resp.status_code, resp.reason or "Rate Limited", resp.headers, None  # type: ignore[arg-type]
+                url,
+                resp.status_code,
+                resp.reason or "Rate Limited",
+                cast(Any, resp.headers),
+                None,
             )
         resp.raise_for_status()
         return resp.json()
@@ -353,26 +390,23 @@ class PublicOriginVerifier:
 
         deezer_cands = self._search_deezer(clean_core)
 
-        # Gọi iTunes có chọn lọc: bỏ qua nếu Deezer đã khớp rõ nghệ sĩ đầu vào hoặc tên bài quá ngắn
+        # Gọi iTunes có chọn lọc: chỉ bỏ qua nếu Deezer đã có bằng chứng mạnh (rank cao hoặc >= 2 nghệ sĩ)
         distinct_artists = {_norm(c.artist) for c in deezer_cands if c.artist}
         top_deezer_cand = max(deezer_cands, key=lambda c: c.rank, default=None)
         top_deezer_rank = top_deezer_cand.rank if top_deezer_cand else 0
         deezer_already_matched_input = bool(
             input_artist
-            and (
-                (top_deezer_cand is not None and _artists_match(input_artist, top_deezer_cand.artist))
-                or (
-                    any(_artists_match(input_artist, c.artist) for c in deezer_cands)
-                    and all(_artists_match(input_artist, c.artist) for c in deezer_cands)
-                )
-            )
+            and top_deezer_cand is not None
+            and _artists_match(input_artist, top_deezer_cand.artist)
+            and (top_deezer_rank >= HIGH_CONFIDENCE_DEEZER_RANK or len(distinct_artists) >= 2)
         )
         need_itunes = (
             not deezer_already_matched_input
             and len(_norm(clean_core)) >= 4
             and (
                 (not deezer_cands)
-                or (len(distinct_artists) >= 2 and top_deezer_rank < 150000)
+                or (len(distinct_artists) <= 1 and top_deezer_rank < HIGH_CONFIDENCE_DEEZER_RANK)
+                or (len(distinct_artists) >= 2 and top_deezer_rank < HIGH_CONFIDENCE_DEEZER_RANK)
             )
         )
 
@@ -395,9 +429,7 @@ class PublicOriginVerifier:
                 best_rank = max(existing.rank, cand.rank)
                 best_url = existing.url or cand.url
                 provider = (
-                    "deezer+itunes"
-                    if existing.provider != cand.provider
-                    else existing.provider
+                    "deezer+itunes" if existing.provider != cand.provider else existing.provider
                 )
                 merged[key] = OriginCandidate(
                     title=existing.title,
@@ -462,12 +494,18 @@ class PublicOriginVerifier:
         is_generic_short = _is_generic_short_title(core_title)
         is_channel_artist = bool(CHANNEL_STUDIO_ARTIST_PATTERN.search(clean_artist))
         is_medley = bool(MEDLEY_TITLE_PATTERN.search(str(title or "")))
-        skip_auto_original = is_channel_artist or is_medley
-        skip_reason = (
-            "Tiêu đề là Liên khúc/Medley, cần Gemini kiểm chứng"
-            if is_medley
-            else "Nghệ sĩ có dấu hiệu kênh/studio phát hành lại, cần Gemini kiểm chứng bản gốc"
-        )
+        has_variant_bracket = _has_variant_bracket(title)
+        skip_auto_original = is_channel_artist or is_medley or has_variant_bracket
+        if is_medley:
+            skip_reason = "Tiêu đề là Liên khúc/Medley, cần Gemini kiểm chứng"
+        elif is_channel_artist:
+            skip_reason = (
+                "Nghệ sĩ có dấu hiệu kênh/studio phát hành lại, cần Gemini kiểm chứng bản gốc"
+            )
+        else:
+            skip_reason = (
+                "Tiêu đề chứa hậu tố phiên bản/thể loại trong ngoặc, cần Gemini kiểm chứng"
+            )
 
         matched_cands = [c for c in candidates if _artists_match(clean_artist, c.artist)]
         other_cands = [c for c in candidates if not _artists_match(clean_artist, c.artist)]
@@ -489,12 +527,25 @@ class PublicOriginVerifier:
             earliest_date_str = _parse_date_str(earliest_cand.release_date)
             earliest_year = _parse_year(earliest_cand.release_date) or 9999
             if _artists_match(clean_artist, earliest_cand.artist):
-                if skip_auto_original:
+                is_weak_self_match = (
+                    not other_cands
+                    and _is_recent_self_release(earliest_date_str, input_date_str)
+                    and earliest_cand.rank < HIGH_CONFIDENCE_DEEZER_RANK
+                )
+                if skip_auto_original or is_weak_self_match:
+                    reason_text = (
+                        skip_reason
+                        if skip_auto_original
+                        else (
+                            f"Chỉ khớp chính bản mới phát hành ({earliest_cand.release_date}) "
+                            "và chưa có bản gốc đối chứng, cần Gemini kiểm chứng"
+                        )
+                    )
                     return OriginVerdict(
                         song_type=SongType.UNCERTAIN,
                         confidence=0.0,
                         source=self._source_for(earliest_cand),
-                        reasons=[skip_reason],
+                        reasons=[reason_text],
                         candidates=candidates[:5],
                         needs_llm_confirmation=True,
                     )
@@ -517,10 +568,8 @@ class PublicOriginVerifier:
             if input_date_str and earliest_date_str and earliest_date_str >= input_date_str:
                 is_strictly_earlier_than_input = False
 
-            matched_years = [
-                _parse_year(c.release_date)
-                for c in matched_cands
-                if _parse_year(c.release_date) is not None
+            matched_years: list[int] = [
+                y for c in matched_cands if (y := _parse_year(c.release_date)) is not None
             ]
             ref_year = min(matched_years) if matched_years else input_year
             year_gap = (ref_year - earliest_year) if ref_year is not None else self.min_year_gap
@@ -541,12 +590,23 @@ class PublicOriginVerifier:
         # 2. Fallback theo độ phổ biến (rank) của Deezer khi thiếu release_date
         if top_ranked_cand is not None:
             if _artists_match(clean_artist, top_ranked_cand.artist):
-                if skip_auto_original:
+                is_low_rank_single = (
+                    not other_cands and top_ranked_cand.rank < HIGH_CONFIDENCE_DEEZER_RANK
+                )
+                if skip_auto_original or is_low_rank_single:
+                    reason_text = (
+                        skip_reason
+                        if skip_auto_original
+                        else (
+                            f"Chỉ khớp duy nhất 1 bản rank thấp trên Deezer "
+                            f"(rank={top_ranked_cand.rank}), cần Gemini kiểm chứng bản gốc"
+                        )
+                    )
                     return OriginVerdict(
                         song_type=SongType.UNCERTAIN,
                         confidence=0.0,
                         source=self._source_for(top_ranked_cand),
-                        reasons=[skip_reason],
+                        reasons=[reason_text],
                         candidates=candidates[:5],
                         needs_llm_confirmation=True,
                     )
@@ -565,9 +625,8 @@ class PublicOriginVerifier:
                 )
 
             best_matched_rank = max((c.rank for c in matched_cands), default=0)
-            if (
-                top_ranked_cand.rank >= 150000
-                and (best_matched_rank == 0 or top_ranked_cand.rank >= best_matched_rank * 3)
+            if top_ranked_cand.rank >= 150000 and (
+                best_matched_rank == 0 or top_ranked_cand.rank >= best_matched_rank * 3
             ):
                 short_note = " (tên bài ngắn/phổ thông dễ trùng tên)" if is_generic_short else ""
                 return OriginVerdict(
@@ -584,12 +643,24 @@ class PublicOriginVerifier:
         # 3. Nghệ sĩ đầu vào khớp duy nhất trong tập ứng viên (không có nghệ sĩ khác)
         if matched_cands and not other_cands:
             c0 = matched_cands[0]
-            if skip_auto_original:
+            c0_date = _parse_date_str(c0.release_date)
+            is_unverified_single = c0.rank < HIGH_CONFIDENCE_DEEZER_RANK and (
+                not c0_date or _is_recent_self_release(c0_date, input_date_str)
+            )
+            if skip_auto_original or is_unverified_single:
+                reason_text = (
+                    skip_reason
+                    if skip_auto_original
+                    else (
+                        f"Chỉ tìm thấy duy nhất bản phát hành của '{clean_artist}' trên "
+                        f"{c0.provider.upper()} (chưa đủ căn cứ bản gốc), cần Gemini kiểm chứng"
+                    )
+                )
                 return OriginVerdict(
                     song_type=SongType.UNCERTAIN,
                     confidence=0.0,
                     source=self._source_for(c0),
-                    reasons=[skip_reason],
+                    reasons=[reason_text],
                     candidates=candidates[:5],
                     needs_llm_confirmation=True,
                 )
@@ -597,7 +668,9 @@ class PublicOriginVerifier:
                 song_type=SongType.ORIGINAL,
                 confidence=0.76,
                 source=self._source_for(c0),
-                reasons=[f"Nghệ sĩ '{clean_artist}' là chủ thể duy nhất khớp trên {c0.provider.upper()}"],
+                reasons=[
+                    f"Nghệ sĩ '{clean_artist}' là chủ thể duy nhất khớp trên {c0.provider.upper()}"
+                ],
                 original_artist=c0.artist,
                 original_title=c0.title,
                 original_release_date=c0.release_date or None,

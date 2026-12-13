@@ -50,15 +50,11 @@ SPOTIFY_URL_PATTERN = re.compile(
 )
 
 
-def _attach_ground_truth(
-    result: SongTypeResult, raw_ground_truth: str | None
-) -> SongTypeResult:
+def _attach_ground_truth(result: SongTypeResult, raw_ground_truth: str | None) -> SongTypeResult:
     gt = map_ground_truth_label(raw_ground_truth)
     if gt is None:
         return result.model_copy(update={"ground_truth": None, "is_correct": None})
-    return result.model_copy(
-        update={"ground_truth": gt, "is_correct": (result.song_type == gt)}
-    )
+    return result.model_copy(update={"ground_truth": gt, "is_correct": (result.song_type == gt)})
 
 
 class SongTypeService:
@@ -88,14 +84,13 @@ class SongTypeService:
         # 1. Link Spotify -> dùng public oEmbed (không cần OAuth, 0 quota Web API)
         if SPOTIFY_URL_PATTERN.search(clean_q):
             try:
-                oembed_url = (
-                    "https://open.spotify.com/oembed?url="
-                    + urllib.parse.quote(clean_q, safe="")
+                oembed_url = "https://open.spotify.com/oembed?url=" + urllib.parse.quote(
+                    clean_q, safe=""
                 )
                 req = urllib.request.Request(
                     oembed_url, headers={"User-Agent": "MusicIdentify-SongType/1.0"}
                 )
-                with urllib.request.urlopen(req, timeout=6.0) as resp:
+                with urllib.request.urlopen(req, timeout=6.0) as resp:  # nosec B310
                     data = json.loads(resp.read().decode("utf-8", errors="replace"))
                     title = str(data.get("title") or "").strip()
                     if title:
@@ -298,8 +293,7 @@ class SongTypeService:
             executor = ThreadPoolExecutor(max_workers=workers)
             try:
                 futures = [
-                    executor.submit(_process_core_group, core_groups[k])
-                    for k in group_order
+                    executor.submit(_process_core_group, core_groups[k]) for k in group_order
                 ]
                 for fut in as_completed(futures):
                     if _is_stopped():
@@ -352,9 +346,7 @@ class SongTypeService:
                                 done_now = completed_count
                             _notify("PUBLIC_LOOKUP", done_now, None)
                         else:
-                            res = self._build_fallback_result(
-                                pos, item, rule_verdicts.get(pos), ov
-                            )
+                            res = self._build_fallback_result(pos, item, rule_verdicts.get(pos), ov)
                             final_results[pos] = res
                             with lock:
                                 completed_count += 1
@@ -369,6 +361,21 @@ class SongTypeService:
         # PHA 3: TẦNG 3 (GEMINI TEXT-ONLY SONG SONG THEO POOL API KEYS)
         # ------------------------------------------------------------------
         if pending_llm_indices and not _is_stopped():
+            # Tổng hợp ngữ cảnh nhẹ cấp batch để hỗ trợ nhận diện Silent Cover (VD: album cover, trùng tên bài cùng tuần)
+            artist_total_counts: dict[str, int] = {}
+            artist_cover_counts: dict[str, int] = {}
+            core_title_artists: dict[str, set[str]] = {}
+            for pos_i, it in enumerate(items):
+                a_key = str(it.artist or "").strip().lower()
+                if a_key:
+                    artist_total_counts[a_key] = artist_total_counts.get(a_key, 0) + 1
+                    decided = final_results[pos_i]
+                    if decided is not None and decided.song_type == SongType.COVER:
+                        artist_cover_counts[a_key] = artist_cover_counts.get(a_key, 0) + 1
+                core_key = extract_core_title(it.title).lower().strip()
+                if core_key and a_key:
+                    core_title_artists.setdefault(core_key, set()).add(a_key)
+
             llm_inputs: list[LLMTrackInput] = []
             for pos in pending_llm_indices:
                 item = items[pos]
@@ -379,6 +386,24 @@ class SongTypeService:
                     hint_parts.append(rv.reasons[0])
                 if ov and ov.reasons:
                     hint_parts.append(ov.reasons[0])
+
+                a_key = str(item.artist or "").strip().lower()
+                if (
+                    a_key
+                    and artist_cover_counts.get(a_key, 0) >= 1
+                    and artist_total_counts.get(a_key, 0) >= 2
+                ):
+                    hint_parts.append(
+                        f"Cùng nghệ sĩ này có {artist_cover_counts[a_key]}/{artist_total_counts[a_key]} "
+                        "bài khác trong lô đã xác định là COVER (cân nhắc khả năng album cover)"
+                    )
+                core_key = extract_core_title(item.title).lower().strip()
+                if core_key and len(core_title_artists.get(core_key, set())) >= 2:
+                    hint_parts.append(
+                        f"Tên bài '{extract_core_title(item.title)}' xuất hiện ở "
+                        f"{len(core_title_artists[core_key])} nghệ sĩ khác nhau trong cùng lô phát hành"
+                    )
+
                 prior_hint = " | ".join(hint_parts)
                 llm_inputs.append(
                     LLMTrackInput(
@@ -414,7 +439,9 @@ class SongTypeService:
                         confidence=lv.confidence,
                         source=DecisionSource.GEMINI,
                         reasons=reasons,
-                        original_artist=None if is_uncertain else (lv.original_artist or (ov.original_artist if ov else None)),
+                        original_artist=None
+                        if is_uncertain
+                        else (lv.original_artist or (ov.original_artist if ov else None)),
                         original_title=(ov.original_title if ov else None) or item.title,
                         original_release_date=ov.original_release_date if ov else None,
                         reference_url=ov.reference_url if ov else None,

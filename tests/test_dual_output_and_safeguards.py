@@ -5,9 +5,10 @@ Follows TDD RED-GREEN-REFACTOR and strict PEP 8 / Ruff compliance.
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import openpyxl
 
@@ -339,12 +340,28 @@ class TestDualOutputAndSafeguards(unittest.TestCase):
         """Benchmark loader must fallback to searching in data/ directory if not found in root."""
         from benchmark_evaluator import load_testcase_dataset
 
-        # Call with relative filename 'testcase.xlsx' (which is in data/testcase.xlsx, not ./)
-        ds = load_testcase_dataset(file_path="testcase.xlsx")
-        self.assertGreater(len(ds), 0, "Dataset loaded from data/ must not be empty!")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            data_dir = tmp_root / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            assert ws is not None
+            ws.title = "Media_W38"
+            ws.append(["Media_ID", "Song Title", "Artist", "AI Yes", "Distributor"])
+            ws.append(["M001", "Synthetic AI Track", "AI Artist", "Yes", "INCOM"])
+            ws.append(["M002", "Synthetic Human Track", "Human Artist", "No", "Sony"])
+            wb.save(data_dir / "testcase.xlsx")
+
+            # Call with relative filename 'testcase.xlsx' (present only in data/, not root)
+            with patch("benchmark_evaluator.root_dir", tmp_root):
+                ds = load_testcase_dataset(file_path="testcase.xlsx")
+
+        self.assertEqual(len(ds), 2, "Dataset loaded from data/ must contain both rows!")
         first_item = ds[0]
-        self.assertIn("title", first_item)
-        self.assertIn("gt_is_ai", first_item)
+        self.assertEqual(first_item["title"], "Synthetic AI Track")
+        self.assertTrue(first_item["gt_is_ai"])
 
     def test_benchmark_audit_excel_contains_dual_columns(self):
         """Benchmark audit export must contain 'ai_model_verdict' and 'consensus_verdict'."""

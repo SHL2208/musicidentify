@@ -3,8 +3,12 @@
 Strictly adheres to PEP 8 and Ruff guidelines.
 """
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock
+
+import openpyxl
 
 from backend.core.models.entities import InputType, TrackItem, VerdictType
 from backend.services.signal_analyzer_service import SignalAnalyzerService
@@ -24,8 +28,20 @@ class TestFixEvalRegression(unittest.TestCase):
 
     def test_load_testcase_dataset_loads_distributor(self) -> None:
         """Kiểm tra load_testcase_dataset nạp đúng cột distributor."""
-        dataset = load_testcase_dataset(file_path="testcase.xlsx")
-        self.assertGreater(len(dataset), 0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            xlsx_path = Path(tmpdir) / "testcase.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            assert ws is not None
+            ws.title = "Media_W38"
+            ws.append(["Media_ID", "Song Title", "Artist", "AI Yes", "Distributor"])
+            ws.append(["M001", "Cỏ Dại và Hoa Dành Dành", "F47", "Yes", "INCOM"])
+            ws.append(["M002", "CHUYỆN CHÀNG CÔ ĐƠN", "Ca Sĩ Thật", "No", "Sony"])
+            wb.save(xlsx_path)
+
+            dataset = load_testcase_dataset(file_path=xlsx_path)
+
+        self.assertEqual(len(dataset), 2)
 
         # Kiểm tra các mục cụ thể có distributor
         incom_items = [d for d in dataset if d.get("distributor") == "INCOM"]

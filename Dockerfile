@@ -6,7 +6,7 @@
 FROM denoland/deno:bin-2.2.4 AS deno-bin
 
 # Stage 2: Final runtime container
-FROM python:3.11-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 # Set metadata
 LABEL maintainer="AI Music Detector Team"

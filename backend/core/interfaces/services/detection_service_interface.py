@@ -14,6 +14,7 @@ class IDetectionService(ABC):
         force_rescan: bool = False,
         language: str = "vi",
         enable_spotify: bool = True,
+        api_key_override: str | None = None,
     ) -> DetectionResult:
         """Thực hiện toàn bộ quy trình nhận diện bài hát từ TrackItem đã chuẩn hóa."""
         pass
@@ -26,6 +27,7 @@ class IDetectionService(ABC):
         force_rescan: bool = False,
         language: str = "vi",
         enable_spotify: bool = True,
+        api_key_override: str | None = None,
     ) -> DetectionResult:
         """Phân giải chuỗi query tự do và thực hiện nhận diện bài hát."""
         pass

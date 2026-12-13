@@ -57,6 +57,7 @@ class TestSourceIntegrityAndBroadAIPolicy(unittest.TestCase):
         mock_container = MagicMock()
         mock_container.resolver = mock_resolver
         mock_get_container.return_value = mock_container
+        self.audio_engine.resolver = mock_resolver
 
         track = TrackItem(
             id="t_vip_01",
@@ -104,6 +105,7 @@ class TestSourceIntegrityAndBroadAIPolicy(unittest.TestCase):
         mock_container = MagicMock()
         mock_container.resolver = mock_resolver
         mock_get_container.return_value = mock_container
+        self.audio_engine.resolver = mock_resolver
 
         track = TrackItem(
             id="t_vip_02",
@@ -244,6 +246,7 @@ class TestSourceIntegrityAndBroadAIPolicy(unittest.TestCase):
         mock_container = MagicMock()
         mock_container.resolver = mock_resolver
         mock_get_container.return_value = mock_container
+        self.audio_engine.resolver = mock_resolver
 
         track = TrackItem(
             id="t_mp3_limit",

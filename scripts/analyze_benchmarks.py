@@ -1,5 +1,4 @@
 import pandas as pd
-import numpy as np
 
 f1 = 'data/outputs/benchmark_audit_20261114_024442.xlsx'
 f2 = 'data/outputs/benchmark_audit_20261115_162516.xlsx'

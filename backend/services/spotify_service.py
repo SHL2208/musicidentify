@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 import logging
 import re
@@ -10,7 +11,10 @@ import urllib.request
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from difflib import SequenceMatcher
-from typing import Any
+from typing import Any, cast
+
+import requests
+from requests.adapters import HTTPAdapter
 
 from ..core.config import (
     SPOTIFY_BATCH_WORKERS,
@@ -691,6 +695,33 @@ class SpotifyService(ISpotifyService):
 
         self.cache_service = cache_service or SpotifyCacheService()
         self._pacer = _CallPacer(max_rate=SPOTIFY_MAX_CALLS_PER_SECOND)
+        self._http_session = requests.Session()
+        _adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16)
+        self._http_session.mount("https://", _adapter)
+        self._http_session.mount("http://", _adapter)
+
+    def _request_json(self, req: urllib.request.Request) -> dict[str, Any]:
+        """Thực thi HTTP request qua persistent requests.Session (HTTP Keep-Alive)."""
+        try:
+            resp = self._http_session.request(
+                method=req.get_method(),
+                url=req.full_url,
+                headers=dict(req.header_items()),
+                data=req.data,
+                timeout=self.timeout_seconds,
+            )
+        except requests.RequestException as exc:
+            raise urllib.error.URLError(exc) from exc
+
+        if resp.status_code >= 400:
+            raise urllib.error.HTTPError(
+                req.full_url,
+                resp.status_code,
+                resp.reason or "",
+                cast(Any, resp.headers),
+                io.BytesIO(resp.content),
+            )
+        return json.loads(resp.content.decode("utf-8"))
 
     def _get_access_token(self) -> str | None:
         """
@@ -729,13 +760,12 @@ class SpotifyService(ISpotifyService):
                     )
 
                     self.api_call_count += 1
-                    with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
-                        res_json = json.loads(resp.read().decode("utf-8"))
-                        self._access_token = res_json.get("access_token")
-                        expires_in = int(res_json.get("expires_in", 3600))
-                        self._token_expires_at = time.time() + expires_in
-                        logger.info("🟢 [SpotifyService] Đã cấp mới Access Token thành công.")
-                        return self._access_token
+                    res_json = self._request_json(req)
+                    self._access_token = res_json.get("access_token")
+                    expires_in = int(res_json.get("expires_in", 3600))
+                    self._token_expires_at = time.time() + expires_in
+                    logger.info("🟢 [SpotifyService] Đã cấp mới Access Token thành công.")
+                    return self._access_token
                 except Exception as e:
                     logger.warning(
                         "⚠️ [SpotifyService] Không thể xác thực Client Credentials: %s. Thử fallback...",
@@ -755,18 +785,17 @@ class SpotifyService(ISpotifyService):
                     },
                 )
                 self.api_call_count += 1
-                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
-                    res_json = json.loads(resp.read().decode("utf-8"))
-                    anon_token = res_json.get("accessToken")
-                    if anon_token:
-                        self._access_token = anon_token
-                        expires_in = int(res_json.get("accessTokenExpirationTimestampMs", 0)) / 1000
-                        if expires_in > now:
-                            self._token_expires_at = expires_in
-                        else:
-                            self._token_expires_at = now + 1800
-                        logger.info("🟢 [SpotifyService] Đã lấy Public Web Token thành công.")
-                        return self._access_token
+                res_json = self._request_json(req)
+                anon_token = res_json.get("accessToken")
+                if anon_token:
+                    self._access_token = anon_token
+                    expires_in = int(res_json.get("accessTokenExpirationTimestampMs", 0)) / 1000
+                    if expires_in > now:
+                        self._token_expires_at = expires_in
+                    else:
+                        self._token_expires_at = now + 1800
+                    logger.info("🟢 [SpotifyService] Đã lấy Public Web Token thành công.")
+                    return self._access_token
             except Exception as e:
                 logger.debug("ℹ️ [SpotifyService] Fallback anonymous token thất bại: %s", e)
 
@@ -864,13 +893,12 @@ class SpotifyService(ISpotifyService):
                         },
                     )
                     self.api_call_count += 1
-                    with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
-                        data = json.loads(resp.read().decode("utf-8"))
-                        items = (data.get("tracks") or {}).get("items") or []
-                        results = [self._parse_track_item(it) for it in items if it]
-                        if results:
-                            return results
-                        return []
+                    data = self._request_json(req)
+                    items = (data.get("tracks") or {}).get("items") or []
+                    results = [self._parse_track_item(it) for it in items if it]
+                    if results:
+                        return results
+                    return []
                 except urllib.error.HTTPError as e:
                     err_body = ""
                     try:
@@ -1016,10 +1044,9 @@ class SpotifyService(ISpotifyService):
                     },
                 )
                 self.api_call_count += 1
-                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
-                    data = json.loads(resp.read().decode("utf-8"))
-                    if data:
-                        return self._parse_track_item(data)
+                data = self._request_json(req)
+                if data:
+                    return self._parse_track_item(data)
             except Exception as e:
                 logger.debug("ℹ️ [SpotifyService] Lỗi lấy track qua API v1: %s", e)
 
@@ -1030,34 +1057,31 @@ class SpotifyService(ISpotifyService):
                 oembed_url,
                 headers={"User-Agent": "Mozilla/5.0"},
             )
-            with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:  # nosec B310
-                data = json.loads(resp.read().decode("utf-8"))
-                raw_title = data.get("title", "")
-                title = raw_title
-                artist = ""
-                if " by " in raw_title:
-                    parts = raw_title.split(" by ")
-                    title = parts[0].strip()
-                    artist = parts[1].strip()
+            data = self._request_json(req)
+            raw_title = data.get("title", "")
+            title = raw_title
+            artist = ""
+            if " by " in raw_title:
+                parts = raw_title.split(" by ")
+                title = parts[0].strip()
+                artist = parts[1].strip()
 
-                return {
-                    "id": track_id or "",
-                    "title": title or url,
-                    "artist": artist,
-                    "artists_list": [artist] if artist else [],
-                    "album": "",
-                    "release_date": "",
-                    "spotify_url": url,
-                    "embed_url": f"https://open.spotify.com/embed/track/{track_id}"
-                    if track_id
-                    else "",
-                    "preview_url": None,
-                    "cover_url": data.get("thumbnail_url"),
-                    "duration_sec": 0.0,
-                    "isrc": None,
-                    "popularity": 0,
-                    "is_official_api": False,
-                }
+            return {
+                "id": track_id or "",
+                "title": title or url,
+                "artist": artist,
+                "artists_list": [artist] if artist else [],
+                "album": "",
+                "release_date": "",
+                "spotify_url": url,
+                "embed_url": f"https://open.spotify.com/embed/track/{track_id}" if track_id else "",
+                "preview_url": None,
+                "cover_url": data.get("thumbnail_url"),
+                "duration_sec": 0.0,
+                "isrc": None,
+                "popularity": 0,
+                "is_official_api": False,
+            }
         except Exception as e:
             logger.warning("⚠️ [SpotifyService] OEmbed fallback cũng thất bại: %s", e)
 
@@ -1250,9 +1274,8 @@ class SpotifyService(ISpotifyService):
             return cached_result
 
         # 2. BƯỚC 2: Làm sạch query và gọi Spotify Search API đúng 1-Shot (limit >= 30, 0 extra quota)
-        search_limit = max(limit, 30)
         search_q, search_artist = self._build_1shot_search_params(clean_title, artist=artist)
-        candidates = self.search_tracks(query=search_q, artist=search_artist, limit=search_limit)
+        candidates = self.search_tracks(query=search_q, artist=search_artist, limit=limit)
 
         # Kiểm tra xem có phải lỗi API/hết quota/mất mạng không
         had_api_failure = any(c.get("id") == "search_fallback" for c in candidates)

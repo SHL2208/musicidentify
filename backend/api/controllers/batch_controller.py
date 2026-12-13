@@ -4,7 +4,7 @@ from pathlib import Path
 from backend.core.interfaces.services.batch_service_interface import IBatchService
 from backend.core.interfaces.services.resolver_interface import IInputResolver
 from backend.core.models.entities import BatchReport, DetectionResult, TrackItem
-from backend.core.utils import call_with_supported_kwargs
+from backend.core.utils import call_with_supported_kwargs, generate_deterministic_track_id
 
 from ..schemas.dtos import BatchDetectRequest, StandardResponse
 
@@ -37,8 +37,6 @@ class BatchController:
                     continue
                 input_type = self.resolver.detect_input_type(clean_q)
                 resolved_u = clean_q if input_type.value == "URL" else None
-                from backend.services.resolver_service import generate_deterministic_track_id
-
                 item_id = generate_deterministic_track_id(
                     clean_q, input_type, resolved_url=resolved_u
                 )

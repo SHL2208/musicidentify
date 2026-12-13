@@ -68,3 +68,25 @@ class HealthResponse(BaseModel):
     ffmpeg_available: bool
     configured_api_keys_count: int
     default_model: str
+
+
+class BatchJobStatusResponse(BaseModel):
+    job_id: str
+    job_name: str
+    status: str
+    total_tracks: int = 0
+    current_index: int = 0
+    current_track_title: str = ""
+    elapsed_sec: float = 0.0
+    eta_sec: float = 0.0
+    counts: dict[str, int] = Field(default_factory=dict)
+    report_file_path: str | None = None
+    error_message: str | None = None
+
+
+class SongTypeClassifyRequest(BaseModel):
+    title: str = Field(min_length=1, description="Tên bài hát cần phân loại Song Type")
+    artist: str = Field(default="", description="Tên nghệ sĩ (nếu có)")
+    use_public_lookup: bool = Field(default=True, description="Tra cứu Deezer/iTunes công khai")
+    use_gemini: bool = Field(default=True, description="Sử dụng Gemini khi cần")
+    bypass_cache: bool = Field(default=False, description="Bỏ qua SQLite cache")

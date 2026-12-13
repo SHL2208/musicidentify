@@ -62,7 +62,7 @@ class TestApiKeyFailover(unittest.TestCase):
         """Kiểm tra khi Key 1 bị lỗi (ví dụ: hết Quota 429), tự động chuyển sang Key 2 thành công."""
         call_history = []
 
-        def mock_client_factory(api_key):
+        def mock_client_factory(api_key, **_kwargs):
             client = MagicMock()
             if api_key == "KEY_1":
                 # Giả lập lỗi ở Key 1 khi generate_content
@@ -111,7 +111,7 @@ class TestApiKeyFailover(unittest.TestCase):
         """Kiểm tra khi cả Key 1 và Key 2 bị lỗi, Key 3 tiếp quản thành công."""
         call_history = []
 
-        def mock_client_factory(api_key):
+        def mock_client_factory(api_key, **_kwargs):
             client = MagicMock()
             if api_key in ("KEY_1", "KEY_2"):
                 client.files.upload.return_value = MagicMock(name="uploaded_file")
@@ -151,7 +151,7 @@ class TestApiKeyFailover(unittest.TestCase):
     def test_all_keys_fail_raises_runtime_error(self):
         """Kiểm tra khi tất cả 3 key đều lỗi thì báo RuntimeError chi tiết."""
 
-        def mock_client_factory(api_key):
+        def mock_client_factory(api_key, **_kwargs):
             client = MagicMock()
             client.files.upload.return_value = MagicMock(name="uploaded_file")
             client.models.generate_content.side_effect = Exception(f"Total outage on {api_key}")
@@ -176,7 +176,7 @@ class TestApiKeyFailover(unittest.TestCase):
         """Kiểm tra khi Gemini 3.8 Flash cạn quota/lỗi ở cả 3 key, tự động chuyển sang Gemini 3.7 Flash (Key 1)."""
         call_log = []
 
-        def mock_client_factory(api_key):
+        def mock_client_factory(api_key, **_kwargs):
             client = MagicMock()
 
             def fake_generate_content(model, contents, config):
@@ -226,7 +226,7 @@ class TestApiKeyFailover(unittest.TestCase):
         """Kiểm tra khi cả 3.8 và 3.7 đều cạn quota ở cả 3 key, tự động chuyển sang 3.6 Flash."""
         call_log = []
 
-        def mock_client_factory(api_key):
+        def mock_client_factory(api_key, **_kwargs):
             client = MagicMock()
 
             def fake_generate_content(model, contents, config):

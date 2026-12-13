@@ -29,7 +29,9 @@ class TrackController:
         self.track_repo = track_repo
         self.spotify_service = spotify_service
 
-    def detect_track(self, request: TrackDetectRequest) -> StandardResponse[DetectionResult]:
+    def detect_track(
+        self, request: TrackDetectRequest, api_key_override: str | None = None
+    ) -> StandardResponse[DetectionResult]:
         """Tiếp nhận yêu cầu giám định một bài hát (hỗ trợ Cache & Force Re-scan)."""
         try:
             force_rescan_flag = getattr(request, "force_rescan", False)
@@ -55,6 +57,7 @@ class TrackController:
                 force_rescan=force_rescan_flag,
                 language=lang,
                 enable_spotify=enable_spotify_flag,
+                api_key_override=api_key_override,
             )
             return StandardResponse[DetectionResult](
                 success=True,

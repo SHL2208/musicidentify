@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -282,6 +283,8 @@ class BatchJobManager:
         self._active_job: BatchJob | None = None
         self._last_completed_job: BatchJob | None = None
         self._worker_thread: threading.Thread | None = None
+        self._last_disk_save_ts: float = 0.0
+        self._unsaved_tracks_count: int = 0
 
         # Nạp lại trạng thái từ đĩa nếu tồn tại
         self._restore_from_disk()
@@ -377,6 +380,29 @@ class BatchJobManager:
         """Lấy danh sách các job đang xếp hàng chờ."""
         with self._lock:
             return [job.get_snapshot() for job in self._queue]
+
+    def get_job_snapshot(self, job_id: str) -> BatchJobSnapshot | None:
+        """Tra cứu snapshot của một job cụ thể theo job_id (đang chạy, đã xong hoặc trong hàng đợi)."""
+        with self._lock:
+            if self._active_job and self._active_job.job_id == job_id:
+                return self._active_job.get_snapshot()
+            if self._last_completed_job and self._last_completed_job.job_id == job_id:
+                return self._last_completed_job.get_snapshot()
+            for job in self._queue:
+                if job.job_id == job_id:
+                    return job.get_snapshot()
+            return None
+
+    def stop_job(self, job_id: str) -> bool:
+        """Dừng an toàn một job đang chạy hoặc hủy job đang chờ theo job_id."""
+        with self._lock:
+            if (
+                self._active_job
+                and self._active_job.job_id == job_id
+                and self._active_job.status == JobStatus.RUNNING
+            ):
+                return self.request_stop()
+            return self.cancel_queued_job(job_id)
 
     def cancel_queued_job(self, job_id: str) -> bool:
         """Hủy một job đang nằm trong hàng đợi chờ xử lý."""
@@ -602,8 +628,22 @@ class BatchJobManager:
                     job.stop_requested = True
                     logger.warning("Circuit Breaker kích hoạt: %s", job.pause_reason)
 
-                # Lưu đĩa mỗi bài hoàn thành
-                self._save_state_to_disk(job)
+                self._unsaved_tracks_count += 1
+                now_ts = time.time()
+                should_flush = (
+                    job.circuit_breaker_triggered
+                    or curr >= total
+                    or self._unsaved_tracks_count >= 5
+                    or (now_ts - self._last_disk_save_ts) >= 5.0
+                )
+                payload_to_flush = job.to_persistent_dict() if should_flush else None
+                if should_flush:
+                    self._last_disk_save_ts = now_ts
+                    self._unsaved_tracks_count = 0
+
+            # Ghi đĩa ngoài lock để không chặn UI polling get_snapshot()
+            if payload_to_flush is not None:
+                self._write_state_payload_atomic(payload_to_flush)
 
         # 3. Hàm kiểm tra tín hiệu dừng
         def stop_checker() -> bool:
@@ -662,18 +702,23 @@ class BatchJobManager:
 
             self._save_state_to_disk(job)
 
+    def _write_state_payload_atomic(self, data: dict) -> None:
+        """Ghi dữ liệu trạng thái an toàn bằng kỹ thuật atomic write (.tmp + os.replace)."""
+        try:
+            TEMP_DIR.mkdir(parents=True, exist_ok=True)
+            tmp_path = BATCH_STATE_FILE.with_suffix(".json.tmp")
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_path, BATCH_STATE_FILE)
+        except Exception as e:
+            logger.warning(f"Không thể ghi batch_state.json: {e}")
+
     def _save_state_to_disk(self, job: BatchJob | None = None):
         """Lưu trạng thái an toàn xuống tệp batch_state.json."""
         target = job or self._active_job or self._last_completed_job
         if not target:
             return
-        try:
-            TEMP_DIR.mkdir(parents=True, exist_ok=True)
-            data = target.to_persistent_dict()
-            with open(BATCH_STATE_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.warning(f"Không thể ghi batch_state.json: {e}")
+        self._write_state_payload_atomic(target.to_persistent_dict())
 
     def _clear_disk_state(self):
         """Xóa tệp lưu vết trên đĩa."""

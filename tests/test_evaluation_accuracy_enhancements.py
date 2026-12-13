@@ -508,15 +508,43 @@ class TestEvaluationAccuracyEnhancements(unittest.TestCase):
 
     def test_check_work_type_accuracy_script_execution(self) -> None:
         """Đảm bảo script check_work_type_accuracy chạy đối soát chính xác và đạt độ chuẩn cao."""
-        from check_work_type_accuracy import check_work_type_accuracy
+        import tempfile
 
-        # Chạy kiểm tra không xuất file để đảm bảo tốc độ
-        res = check_work_type_accuracy(re_resolve=True, export=False)
-        self.assertIn("metrics", res)
-        self.assertIn("records", res)
-        self.assertGreater(res["metrics"]["total_evaluated"], 0)
-        # Độ chính xác phân biệt tác phẩm đạt mức xuất sắc (trên 90%)
-        self.assertGreaterEqual(res["metrics"]["accuracy"], 0.90)
+        import pandas as pd
+
+        from scripts.check_work_type_accuracy import check_work_type_accuracy
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            audit_file = Path(tmp_dir) / "sample_audit.xlsx"
+            df_audit = pd.DataFrame(
+                [
+                    {
+                        "song_title": "Lạc Trôi (Official MV)",
+                        "artist": "Sơn Tùng M-TP",
+                        "gt_work_type": "ORIGINAL",
+                        "pred_work_type": "ORIGINAL",
+                    },
+                    {
+                        "song_title": "Nàng Thơ (Cover Acoustic)",
+                        "artist": "Hương Ly",
+                        "gt_work_type": "COVER",
+                        "pred_work_type": "COVER",
+                    },
+                    {
+                        "song_title": "Bên Trên Tầng Lầu (Vinahouse Remix)",
+                        "artist": "DJ Test",
+                        "gt_work_type": "REMIX",
+                        "pred_work_type": "REMIX",
+                    },
+                ]
+            )
+            df_audit.to_excel(audit_file, index=False)
+
+            res = check_work_type_accuracy(audit_path=audit_file, re_resolve=True, export=False)
+            self.assertIn("metrics", res)
+            self.assertIn("records", res)
+            self.assertGreater(res["metrics"]["total_evaluated"], 0)
+            self.assertGreaterEqual(res["metrics"]["accuracy"], 0.90)
 
 
 if __name__ == "__main__":

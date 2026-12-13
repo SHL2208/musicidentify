@@ -6,11 +6,9 @@ from typing import Any
 
 import librosa
 import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import soundfile as sf
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 from ..core.config import (
     AI_CONTEXT_PATTERN,
@@ -67,11 +65,6 @@ from ..core.config import (
     VOCAL_BAND_FREQ_MAX,
     VOCAL_BAND_FREQ_MIN,
 )
-
-_plot_lock = threading.Lock()
-_plot_executor = concurrent.futures.ThreadPoolExecutor(
-    max_workers=SPECTROGRAM_PLOTTER_WORKERS, thread_name_prefix="spectrogram_plotter"
-)
 from ..core.exceptions import AudioProcessingException
 from ..core.interfaces.repositories.catalog_repository_interface import (
     ICatalogRepository,
@@ -83,16 +76,25 @@ from ..core.interfaces.services.fakeprint_detector_interface import IFakeprintDe
 from ..core.interfaces.services.signal_analyzer_interface import ISignalAnalyzer
 from ..core.models.entities import AcousticMetrics, VerdictType
 from ..core.utils import normalize_vietnamese_text
-from ..repositories.database_catalog_repository import DatabaseCatalogRepository
+
+matplotlib.use("Agg")
+
+
+_plot_lock = threading.Lock()
+_plot_executor = concurrent.futures.ThreadPoolExecutor(
+    max_workers=SPECTROGRAM_PLOTTER_WORKERS, thread_name_prefix="spectrogram_plotter"
+)
 
 # Singleton Catalog Repository phục vụ tra cứu động từ Database (kèm cache)
 _default_catalog_repo: ICatalogRepository | None = None
 
 
 def _get_catalog_repo() -> ICatalogRepository:
-    """Khởi tạo và trả về singleton Catalog Repository."""
+    """Khởi tạo và trả về singleton Catalog Repository (lazy fallback khi gọi ngoài DI container)."""
     global _default_catalog_repo
     if _default_catalog_repo is None:
+        from ..repositories.database_catalog_repository import DatabaseCatalogRepository
+
         _default_catalog_repo = DatabaseCatalogRepository()
     return _default_catalog_repo
 
@@ -139,7 +141,13 @@ class SignalAnalyzerService(ISignalAnalyzer):
     ):
         self.fakeprint_detector = fakeprint_detector
         self.storage_repo = storage_repo
-        self.catalog_repo = catalog_repo or _get_catalog_repo()
+        if catalog_repo is not None:
+            global _default_catalog_repo
+            if _default_catalog_repo is None:
+                _default_catalog_repo = catalog_repo
+            self.catalog_repo = catalog_repo
+        else:
+            self.catalog_repo = _get_catalog_repo()
         self.temp_dir = self.storage_repo.get_temp_dir()
 
     def check_heuristics(self, metadata: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -607,7 +615,7 @@ class SignalAnalyzerService(ISignalAnalyzer):
             )
 
             # 5d. Phân tích độ mạch lạc pha (Phase Coherence) & Nén Clipping Master (Phase 2)
-            phase_coherence = self._calculate_high_freq_phase_coherence(mono_y, sr)
+            phase_coherence = self._calculate_high_freq_phase_coherence(mono_y, sr, stft_complex=D)
             crest_factor_db, clipping_ratio, is_clipped_master = self._calculate_clipping_metrics(
                 mono_y
             )
@@ -693,7 +701,7 @@ class SignalAnalyzerService(ISignalAnalyzer):
             ) from e
 
     def _calculate_high_freq_phase_coherence(
-        self, y: np.ndarray, sr: int, fmin: float = 6000.0
+        self, y: np.ndarray, sr: int, fmin: float = 6000.0, stft_complex: np.ndarray | None = None
     ) -> float:
         """Tính toán độ mạch lạc pha (Phase Coherence) dải cao (>6kHz).
 
@@ -713,7 +721,11 @@ class SignalAnalyzerService(ISignalAnalyzer):
 
             hop_length = 512
 
-            D = librosa.stft(y, n_fft=n_fft, hop_length=hop_length)
+            D = (
+                stft_complex
+                if stft_complex is not None
+                else librosa.stft(y, n_fft=n_fft, hop_length=hop_length)
+            )
 
             mag, phase = np.abs(D), np.angle(D)
 

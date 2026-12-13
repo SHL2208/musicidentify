@@ -57,10 +57,9 @@ COPY scripts/ ./scripts/
 COPY data/catalogs/ ./data/catalogs/
 COPY *.py ./
 
-# Ensure data directories exist for runtime caches and outputs, then drop root privileges
-RUN mkdir -p /app/data/temp /app/data/outputs /app/data/audio_cache /app/data/catalogs \
-    && groupadd --system appuser \
-    && useradd --system --gid appuser --create-home appuser \
+# Ensure data directories exist and drop privileges to non-root user
+RUN useradd --create-home --uid 1000 appuser \
+    && mkdir -p /app/data/temp /app/data/outputs /app/data/audio_cache /app/data/catalogs \
     && chown -R appuser:appuser /app
 
 USER appuser

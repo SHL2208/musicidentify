@@ -129,6 +129,7 @@ class TestBenchmarkCoreAccuracyFixes(unittest.TestCase):
                         0.95,
                     )
                     mock_cont.return_value.resolver = mock_res
+                    service.resolver = mock_res
 
                     path, meta = service.process_track_audio(track)
                     self.assertIsNotNone(path)

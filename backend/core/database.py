@@ -5,21 +5,11 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 
-from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-load_dotenv()
-
-try:
-    import streamlit as st
-
-    if hasattr(st, "secrets"):
-        for _sk, _sv in st.secrets.items():
-            if isinstance(_sv, (str, int, float, bool)) and str(_sk) not in os.environ:
-                os.environ[str(_sk)] = str(_sv)
-except Exception:
-    pass
+# Đồng bộ .env & Streamlit Secrets duy nhất qua backend.core.config
+from . import config as _core_config  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
@@ -74,13 +64,23 @@ if DATABASE_URL:
 
 
 def init_db() -> None:
-    """Tự động kiểm tra và tạo các bảng mới trong Database nếu chưa tồn tại."""
+    """Tự động kiểm tra và tạo các bảng mới + index tối ưu trong Database nếu chưa tồn tại."""
     if engine is not None:
         try:
+            from sqlalchemy import text
+
             from .models import db_models  # noqa: F401
 
             Base.metadata.create_all(bind=engine, checkfirst=True)
-            logger.info("Đã đồng bộ schema CSDL thành công qua SQLAlchemy metadata.")
+            index_statements = [
+                "CREATE INDEX IF NOT EXISTS idx_tracks_updated_at ON tracks (updated_at)",
+                "CREATE INDEX IF NOT EXISTS idx_tracks_track_title ON tracks (track_title)",
+                "CREATE INDEX IF NOT EXISTS idx_detection_results_processed_at ON detection_results (processed_at)",
+            ]
+            with engine.begin() as conn:
+                for stmt in index_statements:
+                    conn.execute(text(stmt))
+            logger.info("Đã đồng bộ schema và index CSDL thành công qua SQLAlchemy metadata.")
         except Exception as e:
             logger.warning(f"Không thể tự động đồng bộ schema CSDL: {e}")
 

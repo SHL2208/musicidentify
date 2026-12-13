@@ -2714,7 +2714,7 @@ requires-dist = [
     { name = "streamlit", specifier = ">=1.40.0" },
     { name = "supabase", specifier = ">=2.0.0" },
     { name = "uvicorn", specifier = ">=0.30.0" },
-    { name = "yt-dlp", extras = ["default"], specifier = ">=2025.2.0" },
+    { name = "yt-dlp", extras = ["default"], specifier = ">=2025.6.0" },
 ]
 
 [package.metadata.requires-dev]

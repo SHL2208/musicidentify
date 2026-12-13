@@ -9,5 +9,5 @@ sample_queries = ['Tuổi Nàng 15', '36 KINGDOM', 'DK Media', 'Bayanilak', 'Kai
 for sq in sample_queries:
     sub = df[df['title'].astype(str).str.contains(sq, case=False, na=False) | df['artists'].astype(str).str.contains(sq, case=False, na=False)]
     print(f"\nSearch for '{sq}': {len(sub)} matches")
-    for idx, r in sub.head(3).iterrows():
+    for _idx, r in sub.head(3).iterrows():
         print(f"   {r['title']} | {r['artists']} | Song Type: {r['Song Type']} | AI YES: {r['AI YES']} | NOTE: {r['NOTE']}")

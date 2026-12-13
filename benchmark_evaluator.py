@@ -17,11 +17,11 @@ Cách dùng:
 """
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import random
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -41,9 +41,9 @@ if sys.platform == "win32":
     except Exception:  # noqa: BLE001, S110
         pass
 
-from backend.core.config import BENCHMARK_WORKERS
-
 import matplotlib
+
+from backend.core.config import BENCHMARK_WORKERS
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -55,7 +55,6 @@ from backend.core.container import get_container
 from backend.core.models.entities import (
     DetectionResult,
     TrackItem,
-    VerdictType,
 )
 from backend.services.work_type_resolver import (
     map_song_type_to_work_type,
@@ -1595,7 +1594,7 @@ def main():
     args = parser.parse_args()
 
     if args.check_work_type:
-        from check_work_type_accuracy import check_work_type_accuracy
+        from scripts.check_work_type_accuracy import check_work_type_accuracy
 
         check_work_type_accuracy(testcase_path=args.file)
         return

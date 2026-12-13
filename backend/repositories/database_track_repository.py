@@ -1,10 +1,13 @@
 import logging
 import re
+import threading
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import joinedload
 
 from ..core.config import (
     CLEANUP_LOCAL_MEDIA_AFTER_UPLOAD,
@@ -43,14 +46,26 @@ class DatabaseTrackRepository(ITrackRepository):
     Tự động đồng bộ các file media (audio và ảnh phổ đồ) lên Supabase Storage.
     """
 
+    _MAX_CACHE_SIZE = 1000
+
     def __init__(self):
-        self._in_memory_cache_tracks: dict[str, TrackItem] = {}
-        self._in_memory_cache_results: dict[str, DetectionResult] = {}
+        self._cache_lock = threading.RLock()
+        self._in_memory_cache_tracks: OrderedDict[str, TrackItem] = OrderedDict()
+        self._in_memory_cache_results: OrderedDict[str, DetectionResult] = OrderedDict()
         self._storage_service = SupabaseStorageService()
+
+    def _cache_put(self, cache: OrderedDict[str, Any], key: str, value: Any) -> None:
+        """Lưu mục vào LRU cache có giới hạn dung lượng (thread-safe) để chống rò rỉ bộ nhớ."""
+        with self._cache_lock:
+            if key in cache:
+                cache.move_to_end(key)
+            cache[key] = value
+            while len(cache) > self._MAX_CACHE_SIZE:
+                cache.popitem(last=False)
 
     def save_track(self, track: TrackItem) -> TrackItem:
         """Lưu hoặc cập nhật bài hát vào CSDL Supabase."""
-        self._in_memory_cache_tracks[track.id] = track
+        self._cache_put(self._in_memory_cache_tracks, track.id, track)
         try:
             with get_db_session() as session:
                 existing = session.get(TrackModel, track.id)
@@ -170,8 +185,9 @@ class DatabaseTrackRepository(ITrackRepository):
 
     def get_track(self, track_id: str) -> TrackItem | None:
         """Lấy bài hát theo ID từ CSDL hoặc Cache."""
-        if track_id in self._in_memory_cache_tracks:
-            return self._in_memory_cache_tracks[track_id]
+        with self._cache_lock:
+            if track_id in self._in_memory_cache_tracks:
+                return self._in_memory_cache_tracks[track_id]
 
         try:
             with get_db_session() as session:
@@ -201,7 +217,7 @@ class DatabaseTrackRepository(ITrackRepository):
                         match_score=tm.match_score,
                         status=tm.status or "PENDING",
                     )
-                    self._in_memory_cache_tracks[track_id] = track
+                    self._cache_put(self._in_memory_cache_tracks, track_id, track)
                     return track
         except Exception as e:
             logger.warning(f"Lỗi khi lấy track từ CSDL: {e}")
@@ -210,7 +226,44 @@ class DatabaseTrackRepository(ITrackRepository):
 
     def save_result(self, result: DetectionResult) -> DetectionResult:
         """Lưu hoặc cập nhật kết quả thẩm định kèm các chỉ số âm học và asset."""
-        self._in_memory_cache_results[result.track_id] = result
+        self._cache_put(self._in_memory_cache_results, result.track_id, result)
+
+        # Upload media assets lên Supabase Storage TRƯỚC khi mở DB transaction
+        # để không giữ kết nối PostgreSQL mở suốt thời gian chờ HTTP I/O.
+        cleanup_local = CLEANUP_LOCAL_MEDIA_AFTER_UPLOAD
+        spec_asset_info: tuple[Path, str] | None = None
+        if result.spectrogram_image_path:
+            spec_path = Path(result.spectrogram_image_path)
+            public_spec_url = str(result.spectrogram_image_path)
+            if spec_path.exists() and not public_spec_url.startswith("http"):
+                try:
+                    uploaded_url = self._storage_service.upload_file(
+                        spec_path, bucket="spectrograms"
+                    )
+                    if uploaded_url.startswith("http"):
+                        public_spec_url = uploaded_url
+                        result.spectrogram_image_path = public_spec_url
+                        if cleanup_local:
+                            spec_path.unlink(missing_ok=True)
+                except Exception as upload_err:
+                    logger.warning(f"Lỗi upload ảnh phổ lên cloud: {upload_err}")
+            spec_asset_info = (spec_path, public_spec_url)
+
+        audio_asset_info: tuple[Path, str, int] | None = None
+        audio_sample_path = TEMP_DIR / f"{result.track_id}_multisegment.wav"
+        if audio_sample_path.exists():
+            file_sz = audio_sample_path.stat().st_size
+            if UPLOAD_AUDIO_SAMPLES_TO_CLOUD:
+                try:
+                    uploaded_audio_url = self._storage_service.upload_file(
+                        audio_sample_path, bucket="audio-samples"
+                    )
+                    audio_asset_info = (audio_sample_path, uploaded_audio_url, file_sz)
+                except Exception as upload_err:
+                    logger.warning(f"Lỗi upload audio sample lên cloud: {upload_err}")
+            if cleanup_local:
+                audio_sample_path.unlink(missing_ok=True)
+
         try:
             with get_db_session() as session:
                 # 1. Đảm bảo track cha tồn tại và đồng bộ đầy đủ siêu dữ liệu
@@ -375,24 +428,9 @@ class DatabaseTrackRepository(ITrackRepository):
                         )
                         session.add(new_m)
 
-                # 4. Tải lên và Lưu MediaAssetModel cho ảnh quang phổ & file audio cắt lát
-                cleanup_local = CLEANUP_LOCAL_MEDIA_AFTER_UPLOAD
-
-                # a) Ảnh phổ đồ (Spectrogram)
-                if result.spectrogram_image_path:
-                    spec_path = Path(result.spectrogram_image_path)
-                    public_spec_url = str(result.spectrogram_image_path)
-
-                    if spec_path.exists() and not public_spec_url.startswith("http"):
-                        uploaded_url = self._storage_service.upload_file(
-                            spec_path, bucket="spectrograms"
-                        )
-                        if uploaded_url.startswith("http"):
-                            public_spec_url = uploaded_url
-                            result.spectrogram_image_path = public_spec_url
-                            if cleanup_local:
-                                spec_path.unlink(missing_ok=True)
-
+                # 4. Lưu metadata MediaAssetModel (các file đã được upload trước khi mở session)
+                if spec_asset_info is not None:
+                    spec_path, public_spec_url = spec_asset_info
                     asset_id = f"asset_spec_{result.track_id}"
                     existing_asset = session.get(MediaAssetModel, asset_id)
                     if existing_asset:
@@ -407,33 +445,22 @@ class DatabaseTrackRepository(ITrackRepository):
                         )
                         session.add(new_asset)
 
-                # b) File Audio cắt lát đa phân đoạn (Multi-Segment Audio Sample)
-                audio_sample_path = TEMP_DIR / f"{result.track_id}_multisegment.wav"
-                if audio_sample_path.exists():
-                    file_sz = audio_sample_path.stat().st_size
-                    uploaded_audio_url = str(audio_sample_path)
-
-                    if UPLOAD_AUDIO_SAMPLES_TO_CLOUD:
-                        uploaded_audio_url = self._storage_service.upload_file(
-                            audio_sample_path, bucket="audio-samples"
+                if audio_asset_info is not None:
+                    audio_sample_path, uploaded_audio_url, file_sz = audio_asset_info
+                    audio_asset_id = f"asset_audio_{result.track_id}"
+                    existing_audio_asset = session.get(MediaAssetModel, audio_asset_id)
+                    if existing_audio_asset:
+                        existing_audio_asset.public_url = uploaded_audio_url
+                    else:
+                        new_audio_asset = MediaAssetModel(
+                            id=audio_asset_id,
+                            track_id=result.track_id,
+                            asset_type="AUDIO_SAMPLE",
+                            file_path=str(audio_sample_path),
+                            public_url=uploaded_audio_url,
+                            file_size=file_sz,
                         )
-                        audio_asset_id = f"asset_audio_{result.track_id}"
-                        existing_audio_asset = session.get(MediaAssetModel, audio_asset_id)
-                        if existing_audio_asset:
-                            existing_audio_asset.public_url = uploaded_audio_url
-                        else:
-                            new_audio_asset = MediaAssetModel(
-                                id=audio_asset_id,
-                                track_id=result.track_id,
-                                asset_type="AUDIO_SAMPLE",
-                                file_path=str(audio_sample_path),
-                                public_url=uploaded_audio_url,
-                                file_size=file_sz,
-                            )
-                            session.add(new_audio_asset)
-
-                    if cleanup_local:
-                        audio_sample_path.unlink(missing_ok=True)
+                        session.add(new_audio_asset)
 
         except Exception as e:
             logger.warning(f"Lỗi khi lưu DetectionResult vào CSDL (đã lưu cache): {e}")
@@ -442,8 +469,9 @@ class DatabaseTrackRepository(ITrackRepository):
 
     def get_result(self, track_id: str) -> DetectionResult | None:
         """Lấy kết quả thẩm định theo track_id."""
-        if track_id in self._in_memory_cache_results:
-            return self._in_memory_cache_results[track_id]
+        with self._cache_lock:
+            if track_id in self._in_memory_cache_results:
+                return self._in_memory_cache_results[track_id]
 
         try:
             with get_db_session() as session:
@@ -456,22 +484,30 @@ class DatabaseTrackRepository(ITrackRepository):
 
         return None
 
-    def list_results(self) -> list[DetectionResult]:
-        """Lấy toàn bộ kết quả thẩm định."""
+    def list_results(self, limit: int = 100, offset: int = 0) -> list[DetectionResult]:
+        """Lấy danh sách kết quả thẩm định dùng eager loading (tránh N+1 queries)."""
         try:
             with get_db_session() as session:
                 stmt = (
                     select(DetectionResultModel)
+                    .options(
+                        joinedload(DetectionResultModel.acoustic_metrics),
+                        joinedload(DetectionResultModel.track).selectinload(
+                            TrackModel.media_assets
+                        ),
+                    )
                     .order_by(DetectionResultModel.processed_at.desc())
-                    .limit(100)
+                    .limit(limit)
+                    .offset(offset)
                 )
-                models = session.scalars(stmt).all()
+                models = session.scalars(stmt).unique().all()
                 if models:
                     return [self._map_model_to_detection_result(session, m) for m in models]
         except Exception as e:
             logger.warning(f"Lỗi khi lấy danh sách kết quả từ CSDL: {e}")
 
-        return list(self._in_memory_cache_results.values())
+        with self._cache_lock:
+            return list(self._in_memory_cache_results.values())
 
     def find_result_by_query_or_url(
         self, query: str, resolved_url: str | None = None, track_id: str | None = None
@@ -484,10 +520,12 @@ class DatabaseTrackRepository(ITrackRepository):
             return None
 
         # 0. Nếu có track_id, kiểm tra cache bộ nhớ trước
-        if clean_id and clean_id in self._in_memory_cache_results:
-            cached = self._in_memory_cache_results[clean_id]
-            cached.is_cached = True
-            return cached
+        if clean_id:
+            with self._cache_lock:
+                cached = self._in_memory_cache_results.get(clean_id)
+            if cached is not None:
+                cached.is_cached = True
+                return cached
 
         # Trích xuất YouTube Video ID nếu có
         yt_id = None
@@ -498,8 +536,10 @@ class DatabaseTrackRepository(ITrackRepository):
                     yt_id = m.group(1)
                     break
 
-        # 1. Kiểm tra cache bộ nhớ phiên làm việc trước
-        for t_id, track in self._in_memory_cache_tracks.items():
+        # 1. Kiểm tra cache bộ nhớ phiên làm việc trước (snapshot an toàn dưới lock)
+        with self._cache_lock:
+            cached_tracks_snapshot = list(self._in_memory_cache_tracks.items())
+        for t_id, track in cached_tracks_snapshot:
             t_query = (track.raw_query or "").strip().lower()
             t_url = (track.resolved_url or "").strip().lower()
             t_title = (track.track_title or "").strip().lower()
@@ -512,7 +552,8 @@ class DatabaseTrackRepository(ITrackRepository):
                 or (u_lower and (u_lower == t_url or u_lower == t_query))
                 or (q_lower and (q_lower == t_query or q_lower == t_url or q_lower == t_title))
             ):
-                cached = self._in_memory_cache_results.get(t_id)
+                with self._cache_lock:
+                    cached = self._in_memory_cache_results.get(t_id)
                 if cached:
                     cached.is_cached = True
                     return cached
@@ -556,23 +597,27 @@ class DatabaseTrackRepository(ITrackRepository):
                                 inp_type = InputType(tm.input_type)
                             except ValueError:
                                 pass
-                        self._in_memory_cache_tracks[tm.id] = TrackItem(
-                            id=tm.id,
-                            raw_query=tm.raw_query,
-                            input_type=inp_type,
-                            resolved_url=tm.resolved_url,
-                            track_title=tm.track_title,
-                            artist=tm.artist,
-                            duration_sec=tm.duration_sec,
-                            platform=tm.platform,
-                            is_verified_match=tm.is_verified_match,
-                            match_score=tm.match_score,
-                            status=tm.status,
-                            song_type=tm.song_type,
-                            distributor=tm.distributor,
-                            release_date=tm.release_date,
+                        self._cache_put(
+                            self._in_memory_cache_tracks,
+                            tm.id,
+                            TrackItem(
+                                id=tm.id,
+                                raw_query=tm.raw_query,
+                                input_type=inp_type,
+                                resolved_url=tm.resolved_url,
+                                track_title=tm.track_title,
+                                artist=tm.artist,
+                                duration_sec=tm.duration_sec,
+                                platform=tm.platform,
+                                is_verified_match=tm.is_verified_match,
+                                match_score=tm.match_score,
+                                status=tm.status,
+                                song_type=tm.song_type,
+                                distributor=tm.distributor,
+                                release_date=tm.release_date,
+                            ),
                         )
-                        self._in_memory_cache_results[tm.id] = res
+                        self._cache_put(self._in_memory_cache_results, tm.id, res)
                         return res
         except Exception as e:
             logger.warning(f"Lỗi khi tra cứu bài hát từ CSDL: {e}")
@@ -610,7 +655,7 @@ class DatabaseTrackRepository(ITrackRepository):
 
                 res = self._map_model_to_detection_result(session, rm)
                 res.is_human_corrected = True
-                self._in_memory_cache_results[track_id] = res
+                self._cache_put(self._in_memory_cache_results, track_id, res)
                 return res
         except Exception as e:
             logger.error(f"Lỗi khi đính chính phán quyết bài {track_id}: {e}")
@@ -618,8 +663,9 @@ class DatabaseTrackRepository(ITrackRepository):
 
     def clear(self) -> None:
         """Xóa cache bộ nhớ phiên làm việc."""
-        self._in_memory_cache_tracks.clear()
-        self._in_memory_cache_results.clear()
+        with self._cache_lock:
+            self._in_memory_cache_tracks.clear()
+            self._in_memory_cache_results.clear()
 
     # --- CÁC HÀM TIỆN ÍCH DÀNH CHO CATALOG & BENCHMARK ---
 
@@ -750,7 +796,7 @@ class DatabaseTrackRepository(ITrackRepository):
         self, session: Any, rm: DetectionResultModel
     ) -> DetectionResult:
         """Chuyển đổi từ DetectionResultModel sang Pydantic DetectionResult."""
-        tm = session.get(TrackModel, rm.track_id)
+        tm = getattr(rm, "track", None) or session.get(TrackModel, rm.track_id)
         metrics_obj = None
         if rm.acoustic_metrics:
             am = rm.acoustic_metrics

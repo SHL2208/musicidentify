@@ -1,9 +1,21 @@
+import html
 import re
 
 import streamlit as st
 import streamlit.components.v1 as components
 
 from backend.core.models.entities import DetectionResult, VerdictType, WorkType
+
+
+def _esc(val: object) -> str:
+    """Escape HTML để phòng chống XSS khi render dữ liệu ngoại sinh qua unsafe_allow_html."""
+    return html.escape(str(val or ""), quote=True)
+
+
+def _safe_http_url(url: str | None) -> str:
+    """Chỉ chấp nhận liên kết http/https hợp lệ (chặn javascript:, data:, ...)."""
+    raw = (url or "").strip()
+    return _esc(raw) if raw.startswith(("https://", "http://")) else ""
 
 
 def render_verdict_card(result: DetectionResult):
@@ -78,7 +90,7 @@ def render_verdict_card(result: DetectionResult):
                 Cột 1: Đánh Giá Model AI
             </div>
             <div class="verdict-title" style="color: {ai_color}; font-size: 1.35rem;">
-                {ai_icon} {ai_title}
+                {ai_icon} {_esc(ai_title)}
             </div>
             <div style="font-size: 1.05rem; font-weight: 600; margin-top: 0.4rem;">
                 Phân loại thô: <span style="color: {ai_color};">{"Có yếu tố AI" if ai_raw_is_ai else "Con người"}</span>
@@ -98,12 +110,12 @@ def render_verdict_card(result: DetectionResult):
                 Cột 2: Kết Luận Tổng Hợp
             </div>
             <div class="verdict-title" style="color: {title_color}; font-size: 1.35rem;">
-                {icon} {consensus_text}
+                {icon} {_esc(consensus_text)}
             </div>
             <div style="font-size: 1.05rem; font-weight: 700; margin-top: 0.4rem;">
                 Độ tin cậy: <span style="color: {title_color};">{result.confidence_score * 100:.1f}%</span>
             </div>
-            <div class="badge-engine">Mô hình nghi vấn: {result.suspected_engine}</div>
+            <div class="badge-engine">Mô hình nghi vấn: {_esc(result.suspected_engine)}</div>
             <div style="margin-top: 0.6rem; font-size: 0.9rem; color: #CBD5E1;">{desc}</div>
         </div>
         """,
@@ -160,15 +172,15 @@ def render_verdict_card(result: DetectionResult):
     meta_badges = []
     if getattr(result, "song_type", None):
         meta_badges.append(
-            f'<span style="background: rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; color: #A7F3D0; border: 1px solid rgba(167, 243, 208, 0.2);">🏷️ Loại: <b>{result.song_type}</b></span>'
+            f'<span style="background: rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; color: #A7F3D0; border: 1px solid rgba(167, 243, 208, 0.2);">🏷️ Loại: <b>{_esc(result.song_type)}</b></span>'
         )
     if getattr(result, "distributor", None):
         meta_badges.append(
-            f'<span style="background: rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.2);">🏢 Phân phối: <b>{result.distributor}</b></span>'
+            f'<span style="background: rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; color: #38BDF8; border: 1px solid rgba(56, 189, 248, 0.2);">🏢 Phân phối: <b>{_esc(result.distributor)}</b></span>'
         )
     if getattr(result, "release_date", None):
         meta_badges.append(
-            f'<span style="background: rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; color: #FBBF24; border: 1px solid rgba(251, 191, 36, 0.2);">📅 Phát hành: <b>{result.release_date}</b></span>'
+            f'<span style="background: rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; color: #FBBF24; border: 1px solid rgba(251, 191, 36, 0.2);">📅 Phát hành: <b>{_esc(result.release_date)}</b></span>'
         )
     badges_html = (
         f'<div style="margin-top: 0.75rem; display: flex; gap: 0.5rem; flex-wrap: wrap;">{"".join(meta_badges)}</div>'
@@ -183,10 +195,10 @@ def render_verdict_card(result: DetectionResult):
                 Thẩm Định Bản Quyền & Tác Phẩm (Original vs Cover)
             </div>
             <div style="font-size: 1.2rem; font-weight: 700; color: {work_color}; margin-top: 0.2rem;">
-                {work_icon} {work_title}
+                {work_icon} {_esc(work_title)}
             </div>
             <div style="font-size: 0.95rem; color: #E2E8F0; margin-top: 0.4rem;">
-                {work_desc}
+                {_esc(work_desc)}
             </div>
             {badges_html}
         </div>
@@ -207,11 +219,27 @@ def render_verdict_card(result: DetectionResult):
         )
         spot_album = spotify_meta.get("album")
         spot_cover = spotify_meta.get("cover_url")
-        album_text = f" | Album: <i>{spot_album}</i>" if spot_album else ""
+        album_text = f" | Album: <i>{_esc(spot_album)}</i>" if spot_album else ""
 
+        safe_cover_url = _safe_http_url(spot_cover)
         cover_img_html = ""
-        if spot_cover:
-            cover_img_html = f'<img src="{spot_cover}" style="width: 58px; height: 58px; border-radius: 8px; object-fit: cover; box-shadow: 0 4px 12px rgba(0,0,0,0.3);">'
+        if safe_cover_url:
+            cover_img_html = f'<img src="{safe_cover_url}" style="width: 58px; height: 58px; border-radius: 8px; object-fit: cover; box-shadow: 0 4px 12px rgba(0,0,0,0.3);">'
+
+        safe_spotify_href = _safe_http_url(spotify_url)
+        spotify_btn_html = (
+            f"""
+                <div>
+                    <a href="{safe_spotify_href}" target="_blank" rel="noopener noreferrer" style="text-decoration: none;">
+                        <button style="background: #1DB954; color: #000000; font-weight: 700; border: none; border-radius: 20px; padding: 8px 18px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 14px rgba(30, 215, 96, 0.35);">
+                            <span>Mở trên Spotify</span> ↗
+                        </button>
+                    </a>
+                </div>
+            """
+            if safe_spotify_href
+            else ""
+        )
 
         st.markdown(
             f"""
@@ -224,20 +252,14 @@ def render_verdict_card(result: DetectionResult):
                             🟢 Bản Ghi Spotify Chính Thức
                         </div>
                         <div style="font-size: 1.15rem; font-weight: 700; color: #FFFFFF; margin-top: 0.15rem;">
-                            🎧 {spot_title}
+                            🎧 {_esc(spot_title)}
                         </div>
                         <div style="font-size: 0.9rem; color: #CBD5E1; margin-top: 0.15rem;">
-                            Nghệ sĩ: <b>{spot_artist or "Chính chủ"}</b>{album_text}
+                            Nghệ sĩ: <b>{_esc(spot_artist or "Chính chủ")}</b>{album_text}
                         </div>
                     </div>
                 </div>
-                <div>
-                    <a href="{spotify_url}" target="_blank" style="text-decoration: none;">
-                        <button style="background: #1DB954; color: #000000; font-weight: 700; border: none; border-radius: 20px; padding: 8px 18px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 14px rgba(30, 215, 96, 0.35);">
-                            <span>Mở trên Spotify</span> ↗
-                        </button>
-                    </a>
-                </div>
+                {spotify_btn_html}
             </div>
         </div>
         """,

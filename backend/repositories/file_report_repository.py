@@ -107,5 +107,10 @@ class FileReportRepository(IReportRepository):
         return deleted_count
 
     def get_report_file(self, filename: str) -> Path | None:
-        target = self.output_dir / filename
+        if not filename or Path(filename).name != filename or "/" in filename or "\\" in filename:
+            return None
+        base_dir = self.output_dir.resolve()
+        target = (base_dir / filename).resolve()
+        if not target.is_relative_to(base_dir):
+            return None
         return target if target.exists() and target.is_file() else None

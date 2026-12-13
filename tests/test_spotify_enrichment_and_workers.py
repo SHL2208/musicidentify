@@ -470,6 +470,7 @@ class TestSpotifyOnOffToggle(unittest.TestCase):
             force_rescan=False,
             language="vi",
             enable_spotify=False,
+            api_key_override=None,
         )
 
         mock_detection.detect_single.reset_mock()

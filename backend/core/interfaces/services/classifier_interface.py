@@ -22,6 +22,7 @@ class IAIClassifier(ABC):
         input_type: Any | None = None,
         raw_query: str | None = None,
         language: str = "vi",
+        api_key_override: str | None = None,
     ) -> DetectionResult:
         """
         Thực hiện giám định đa tầng bằng AI kết hợp tín hiệu âm thanh và biểu đồ phổ tần.

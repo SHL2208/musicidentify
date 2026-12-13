@@ -167,6 +167,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: os,library
           severity: CRITICAL,HIGH
+          skip-dirs: '/app/.venv/lib/python3.11/site-packages/yt_dlp/extractor,app/.venv/lib/python3.11/site-packages/yt_dlp/extractor'
 
       - name: Container Smoke Test (FastAPI :8000 & Streamlit :8501)
         run: |

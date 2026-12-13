@@ -3,7 +3,7 @@
 # ==============================================================================
 
 # Stage 1: Get official Deno standalone binary (for yt-dlp JavaScript challenges)
-FROM denoland/deno:bin-2.2.4 AS deno-bin
+FROM denoland/deno:bin-2.9.9 AS deno-bin
 
 # Stage 2: Final runtime container
 FROM python:3.11-slim-bookworm

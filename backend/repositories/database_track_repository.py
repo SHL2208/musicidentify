@@ -34,7 +34,7 @@ from ..core.models.entities import (
     TrackItem,
     VerdictType,
 )
-from ..services.supabase_storage_service import SupabaseStorageService
+from ..services.r2_storage_service import R2StorageService
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ class DatabaseTrackRepository(ITrackRepository):
         self._cache_lock = threading.RLock()
         self._in_memory_cache_tracks: OrderedDict[str, TrackItem] = OrderedDict()
         self._in_memory_cache_results: OrderedDict[str, DetectionResult] = OrderedDict()
-        self._storage_service = SupabaseStorageService()
+        self._storage_service = R2StorageService()
 
     def _cache_put(self, cache: OrderedDict[str, Any], key: str, value: Any) -> None:
         """Lưu mục vào LRU cache có giới hạn dung lượng (thread-safe) để chống rò rỉ bộ nhớ."""

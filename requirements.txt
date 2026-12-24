@@ -25,4 +25,4 @@ requests>=2.32.0
 # Database & Cloud Storage
 sqlalchemy>=2.0.0
 psycopg2-binary>=2.9.9
-supabase>=2.0.0
+boto3>=1.35.0

@@ -56,14 +56,14 @@ def render_sidebar():
 
         db_online = is_database_available()
         if db_online:
-            st.success("🟢 Database: Supabase Online")
+            st.success("🟢 Database: PostgreSQL Online")
         else:
             st.warning("🟠 Chế độ: Offline Snapshot")
 
         if st.button(
             "🔄 Làm mới Cache Danh mục",
             use_container_width=True,
-            help="Tải lại danh mục Ca sĩ, Dự án AI, Bài hát Cover/Remix từ Supabase",
+            help="Tải lại danh mục Ca sĩ, Dự án AI, Bài hát Cover/Remix từ PostgreSQL",
         ):
             try:
                 from frontend.services.backend_client import BackendClient

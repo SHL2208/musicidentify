@@ -1,5 +1,27 @@
 services:
   # ============================================================================
+  # PostgreSQL Local Database
+  # ============================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: musicidentify-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-musicuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-musicpass}
+      POSTGRES_DB: ${POSTGRES_DB:-musicidentify}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5435}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-musicuser} -d $${POSTGRES_DB:-musicidentify}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ============================================================================
   # Streamlit Web UI (Giao diện trực quan chính)
   # ============================================================================
   web:
@@ -22,6 +44,9 @@ services:
       # Để vượt bot challenge YouTube an toàn (không tạo nhầm thư mục cookies.txt):
       # đặt file cookies vào ./data/temp/cookies.txt hoặc cấu hình YOUTUBE_COOKIES_CONTENT trong .env.
       - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8501/_stcore/health || exit 1"]
@@ -52,6 +77,9 @@ services:
       - ./data:/app/data
       # (Tùy chọn) Bỏ comment dòng dưới nếu bạn có file cookies.txt
       # - ./cookies.txt:/app/cookies.txt:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
@@ -79,3 +107,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"  
     restart: unless-stopped
+
+volumes:
+  postgres_data:

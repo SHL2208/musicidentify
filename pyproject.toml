@@ -23,7 +23,7 @@ dependencies = [
     "yt-dlp[default]>=2025.6.0",
     "sqlalchemy>=2.0.0",
     "psycopg2-binary>=2.9.9",
-    "supabase>=2.0.0",
+    "boto3>=1.35.0",
 ]
 
 [tool.uv]

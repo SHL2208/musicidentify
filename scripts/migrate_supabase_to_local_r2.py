@@ -4,7 +4,6 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlparse
 
 import boto3
@@ -129,6 +128,12 @@ def migrate_storage(target_url: str, dry_run: bool = False) -> None:
             "R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, R2_PUBLIC_BASE_URL)."
         )
 
+    if "r2.cloudflarestorage.com" in r2_base_url:
+        raise RuntimeError(
+            "R2_PUBLIC_BASE_URL đang trỏ tới S3 API endpoint (riêng tư). "
+            "Hãy bật Public Access trong R2 Bucket Settings và dùng URL 'https://pub-xxxx.r2.dev' hoặc Custom Domain."
+        )
+
     s3_client = boto3.client(
         service_name="s3",
         endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
@@ -136,7 +141,7 @@ def migrate_storage(target_url: str, dry_run: bool = False) -> None:
         aws_secret_access_key=secret_key,
         region_name="auto",
     )
-    dst_engine = create_engine(_normalize_pg_url(target_url))
+    dst_engine = create_engine(_normalize_pg_url(target_url), pool_pre_ping=True)
 
     def _transfer_url(old_url: str, default_prefix: str) -> str | None:
         if not old_url or not old_url.startswith("http") or old_url.startswith(r2_base_url):
@@ -162,35 +167,44 @@ def migrate_storage(target_url: str, dry_run: bool = False) -> None:
             print(f"[R2] Đã tồn tại, bỏ qua upload: {object_key}")
         return new_url
 
-    with Session(dst_engine) as sess:
-        assets = sess.execute(select(MediaAssetModel)).scalars().all()
-        updated_assets = 0
-        for asset in assets:
-            asset_any: Any = asset
-            prefix = "audio-samples" if asset_any.asset_type == "AUDIO_SAMPLE" else "spectrograms"
-            try:
-                new_url = _transfer_url(asset_any.public_url or "", prefix)
-                if new_url and not dry_run:
-                    asset_any.public_url = new_url
-                    updated_assets += 1
-            except Exception as exc:
-                print(f"[R2 WARN] Lỗi migrate asset {asset_any.id}: {exc}")
+    # Đọc danh sách cần xử lý rồi đóng session ngay, tránh giữ kết nối DB mở suốt lúc upload HTTP
+    with Session(dst_engine) as read_sess:
+        asset_rows: list[tuple[str, str, str]] = [
+            (str(a.id), str(a.asset_type), str(a.public_url or ""))
+            for a in read_sess.execute(select(MediaAssetModel)).scalars().all()
+        ]
+        run_rows: list[tuple[str, str]] = [
+            (str(r.id), str(r.confusion_matrix_image_url or ""))
+            for r in read_sess.execute(select(BenchmarkRunModel)).scalars().all()
+        ]
 
-        runs = sess.execute(select(BenchmarkRunModel)).scalars().all()
-        updated_runs = 0
-        for run in runs:
-            run_any: Any = run
-            try:
-                new_url = _transfer_url(run_any.confusion_matrix_image_url or "", "spectrograms")
-                if new_url and not dry_run:
-                    run_any.confusion_matrix_image_url = new_url
-                    updated_runs += 1
-            except Exception as exc:
-                print(f"[R2 WARN] Lỗi migrate benchmark run {run_any.id}: {exc}")
+    asset_updates: list[dict[str, str]] = []
+    for asset_id, asset_type, old_url in asset_rows:
+        prefix = "audio-samples" if asset_type == "AUDIO_SAMPLE" else "spectrograms"
+        try:
+            new_url = _transfer_url(old_url, prefix)
+            if new_url and not dry_run:
+                asset_updates.append({"id": asset_id, "public_url": new_url})
+        except Exception as exc:
+            print(f"[R2 WARN] Lỗi migrate asset {asset_id}: {exc}")
 
-        if not dry_run:
-            sess.commit()
-            print(f"[R2] Đã cập nhật {updated_assets} media_assets và {updated_runs} benchmark_runs.")
+    run_updates: list[dict[str, str]] = []
+    for run_id, old_url in run_rows:
+        try:
+            new_url = _transfer_url(old_url, "spectrograms")
+            if new_url and not dry_run:
+                run_updates.append({"id": run_id, "confusion_matrix_image_url": new_url})
+        except Exception as exc:
+            print(f"[R2 WARN] Lỗi migrate benchmark run {run_id}: {exc}")
+
+    if not dry_run and (asset_updates or run_updates):
+        with Session(dst_engine) as write_sess:
+            if asset_updates:
+                write_sess.bulk_update_mappings(MediaAssetModel, asset_updates)  # type: ignore[arg-type]
+            if run_updates:
+                write_sess.bulk_update_mappings(BenchmarkRunModel, run_updates)  # type: ignore[arg-type]
+            write_sess.commit()
+        print(f"[R2] Đã cập nhật {len(asset_updates)} media_assets và {len(run_updates)} benchmark_runs.")
 
 
 def main() -> None:
